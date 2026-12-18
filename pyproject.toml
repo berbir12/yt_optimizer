@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "mcp>=2.3,<3",
     "google-api-python-client>=2.200",
+    "google-auth-httplib2>=0.2",
     "google-auth-oauthlib>=1.2",
     "keyring>=25",
     "platformdirs>=4",

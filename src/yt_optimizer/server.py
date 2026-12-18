@@ -1,6 +1,7 @@
 """MCP tool definitions. Business logic lives in the modules these call."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Annotated
 
 from mcp.server import MCPServer
@@ -8,21 +9,23 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import oauth, paths, videos
+from . import diagnose_video as diagnosing
+from . import videos
 from .errors import YtOptimizerError
-from .quota import QuotaTracker
-from .storage import SqliteStorage
-from .token_store import LocalTokenStore
-from .youtube import YouTubeClient
+from .services import Services, open_local_services
+
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 
 
-def open_default_client() -> YouTubeClient:
-    """Built per call: httplib2 is not thread-safe, and this picks up a fresh login."""
-    credentials = oauth.load_credentials(LocalTokenStore(paths.token_file_path()))
-    return YouTubeClient(QuotaTracker(SqliteStorage(paths.database_path())), credentials=credentials)
+@contextmanager
+def tool_errors() -> Iterator[None]:
+    try:
+        yield
+    except YtOptimizerError as error:
+        raise ToolError(str(error)) from error
 
 
-def create_server(open_client: Callable[[], YouTubeClient] = open_default_client) -> MCPServer:
+def create_server(open_services: Callable[[], Services] = open_local_services) -> MCPServer:
     server = MCPServer(
         "yt-optimizer",
         instructions=(
@@ -31,7 +34,7 @@ def create_server(open_client: Callable[[], YouTubeClient] = open_default_client
         ),
     )
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    @server.tool(annotations=READ_ONLY)
     def list_videos(
         limit: Annotated[int, Field(ge=1, le=200)] = 20,
         min_age_days: Annotated[float, Field(ge=0)] = 3,
@@ -41,9 +44,23 @@ def create_server(open_client: Callable[[], YouTubeClient] = open_default_client
         Use it to choose which videos to look at. Videos younger than min_age_days are left
         out because their numbers have not settled yet.
         """
-        try:
-            return videos.list_videos(open_client(), limit, min_age_days)
-        except YtOptimizerError as error:
-            raise ToolError(str(error)) from error
+        with tool_errors():
+            return videos.list_videos(open_services().youtube, limit, min_age_days)
+
+    @server.tool(annotations=READ_ONLY)
+    def diagnose_video(
+        video_id: str,
+        compare_with: Annotated[int, Field(ge=3, le=30)] = 10,
+    ) -> dict:
+        """Explain why one video is underperforming, compared with this channel's own past videos.
+
+        Compares impressions, CTR, views, watch time and the retention curve with the median of the
+        latest `compare_with` videos of similar length, at the same age. The label is the most
+        likely cause: low_ctr, early_dropoff, mid_dropoff, low_retention, low_impressions,
+        low_views, healthy or insufficient_data. Always pass on the confidence level and caveats.
+        Takes several seconds, longer with a higher compare_with.
+        """
+        with tool_errors():
+            return diagnosing.diagnose_video(open_services(), video_id, compare_with)
 
     return server

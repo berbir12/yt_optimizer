@@ -6,7 +6,10 @@ from urllib.parse import parse_qs, urlparse
 import httplib2
 import pytest
 
+from yt_optimizer.analytics import AnalyticsClient
 from yt_optimizer.quota import QuotaTracker
+from yt_optimizer.reach import ReportingClient
+from yt_optimizer.services import Services
 from yt_optimizer.storage import SqliteStorage
 from yt_optimizer.youtube import YouTubeClient
 
@@ -25,29 +28,68 @@ def no_network(monkeypatch):
 
 
 class FakeYouTube:
-    """Stands in for httplib2.Http and answers like the Data API."""
+    """Stands in for httplib2.Http and answers like the Data, Analytics and Reporting APIs."""
 
     def __init__(self):
         self.videos = []
         self.has_channel = True
         self.error = None
         self.calls = []
+        self.watch = {}  # video id -> [views, engagedViews, averageViewDuration, averageViewPercentage]
+        self.curves = {}  # video id -> [[position, watching], ...]
+        self.queries = []
+        self.report_types = ["channel_basic_a3", "channel_reach_basic_a1"]
+        self.jobs = []
+        self.reports = []
+        self.files = {}  # download url -> csv text
 
     def request(self, uri, method="GET", **kwargs):
         url = urlparse(uri)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         endpoint = url.path.rsplit("/", 1)[-1]
         self.calls.append(endpoint)
+        if method == "POST":
+            assert url.path == "/v1/jobs"
+            job = {**json.loads(kwargs["body"]), "id": "job1", "createTime": "2026-12-18T00:00:00Z"}
+            self.jobs.append(job)
+            return self._reply(200, job)
         assert method == "GET"
         if self.error:
             status, reason = self.error
             body = {"error": {"code": status, "message": "nope", "errors": [{"reason": reason}]}}
             return self._reply(status, body)
+        if uri in self.files:
+            return httplib2.Response({"status": 200}), self.files[uri].encode()
+        if url.path == "/v2/reports":
+            return self._reply(200, self._analytics(query))
+        if url.path == "/v1/reportTypes":
+            return self._reply(200, {"reportTypes": [{"id": name} for name in self.report_types]})
+        if url.path == "/v1/jobs":
+            return self._reply(200, {"jobs": self.jobs})
+        if url.path == "/v1/jobs/job1/reports":
+            return self._reply(200, {"reports": self.reports})
         return self._reply(200, getattr(self, f"_{endpoint}")(query))
 
     def _reply(self, status, body):
         response = httplib2.Response({"status": status, "content-type": "application/json"})
         return response, json.dumps(body).encode()
+
+    def _analytics(self, query):
+        self.queries.append(query)
+        video_id = query["filters"].removeprefix("video==")
+        if query.get("dimensions") == "elapsedVideoTimeRatio":
+            return {"rows": self.curves.get(video_id, [])}
+        return {"rows": [self.watch[video_id]] if video_id in self.watch else []}
+
+    def add_reach_report(self, day, rows, report_id=None, created="2026-12-18T00:00:00Z"):
+        report_id = report_id or f"r{day}"
+        url = f"https://youtubereporting.googleapis.com/v1/media/{report_id}?alt=media"
+        self.reports.append(
+            {"id": report_id, "startTime": f"{day}T08:00:00Z", "createTime": created, "downloadUrl": url}
+        )
+        lines = ["date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr"]
+        lines += [f"{str(day).replace('-', '')},UC1,{video},{count},{ctr}" for video, count, ctr in rows]
+        self.files[url] = "\n".join(lines) + "\n"
 
     def _channels(self, query):
         channel = {
@@ -82,4 +124,9 @@ def fake_youtube():
 
 @pytest.fixture
 def client(fake_youtube, storage):
-    return YouTubeClient(QuotaTracker(storage), http=fake_youtube)
+    return YouTubeClient(QuotaTracker(storage), fake_youtube)
+
+
+@pytest.fixture
+def services(fake_youtube, storage, client):
+    return Services(storage, client, AnalyticsClient(fake_youtube), ReportingClient(fake_youtube))

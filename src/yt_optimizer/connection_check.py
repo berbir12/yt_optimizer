@@ -3,44 +3,39 @@
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
-
 from .errors import YtOptimizerError
-from .storage import Storage
-from .youtube import YouTubeClient, execute
+from .services import Services
 
 
-def _check_data_api(client: YouTubeClient, storage: Storage) -> str:
-    channel = client.my_channel()
-    storage.save_channel(channel["id"], channel["snippet"]["title"])
+def _check_data_api(services: Services) -> str:
+    channel = services.youtube.my_channel()
+    services.storage.save_channel(channel["id"], channel["snippet"]["title"])
     return f"connected to {channel['snippet']['title']} ({channel['id']})"
 
 
-def _check_analytics(credentials: Credentials) -> str:
+def _check_analytics(services: Services) -> str:
     today = datetime.now(UTC).date()
-    api = build("youtubeAnalytics", "v2", credentials=credentials, cache_discovery=False)
-    request = api.reports().query(
-        ids="channel==MINE",
-        startDate=(today - timedelta(days=30)).isoformat(),
-        endDate=today.isoformat(),
-        metrics="views",
-    )
-    execute(request, "YouTube Analytics API")
+    services.analytics.check(today - timedelta(days=30), today)
     return "ok"
 
 
-def _check_reporting(credentials: Credentials) -> str:
-    api = build("youtubereporting", "v1", credentials=credentials, cache_discovery=False)
-    execute(api.jobs().list(), "YouTube Reporting API")
-    return "ok"
+def _check_reach_job(services: Services, create: bool) -> str:
+    if create:
+        job, created = services.reporting.ensure_reach_job()
+        if created:
+            return "impressions report job created. The first data arrives in 1 to 2 days."
+    else:
+        job = services.reporting.reach_job()
+        if not job:
+            raise YtOptimizerError("No impressions report job yet. Run `yt-optimizer auth` to create it.")
+    return f"impressions report job active since {job['createTime'][:10]}"
 
 
-def run_checks(client: YouTubeClient, storage: Storage, credentials: Credentials) -> bool:
+def run_checks(services: Services, create_reach_job: bool) -> bool:
     checks: list[tuple[str, Callable[[], str]]] = [
-        ("YouTube Data API v3", lambda: _check_data_api(client, storage)),
-        ("YouTube Analytics API", lambda: _check_analytics(credentials)),
-        ("YouTube Reporting API", lambda: _check_reporting(credentials)),
+        ("YouTube Data API v3", lambda: _check_data_api(services)),
+        ("YouTube Analytics API", lambda: _check_analytics(services)),
+        ("YouTube Reporting API", lambda: _check_reach_job(services, create_reach_job)),
     ]
     all_passed = True
     for name, check in checks:

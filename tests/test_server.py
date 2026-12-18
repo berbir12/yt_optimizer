@@ -14,8 +14,8 @@ def call(server, name, arguments):
     return asyncio.run(run())
 
 
-def test_list_videos_over_mcp(client):
-    result = call(create_server(lambda: client), "list_videos", {})
+def test_list_videos_over_mcp(services):
+    result = call(create_server(lambda: services), "list_videos", {})
     assert not result.is_error
     assert "Test Channel" in result.content[0].text
 
@@ -29,5 +29,5 @@ def test_missing_login_reaches_the_model():
     assert "yt-optimizer auth" in result.content[0].text
 
 
-def test_rejects_bad_limit(client):
-    assert call(create_server(lambda: client), "list_videos", {"limit": 0}).is_error
+def test_rejects_bad_limit(services):
+    assert call(create_server(lambda: services), "list_videos", {"limit": 0}).is_error

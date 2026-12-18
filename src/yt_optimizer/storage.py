@@ -3,7 +3,8 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -20,7 +21,57 @@ MIGRATIONS = [
         units INTEGER NOT NULL
     );
     """,
+    """
+    CREATE TABLE reach_reports (
+        channel_id TEXT NOT NULL,
+        pacific_date TEXT NOT NULL,
+        report_id TEXT NOT NULL,
+        PRIMARY KEY (channel_id, pacific_date)
+    );
+    CREATE TABLE reach_daily (
+        channel_id TEXT NOT NULL,
+        video_id TEXT NOT NULL,
+        pacific_date TEXT NOT NULL,
+        impressions INTEGER NOT NULL,
+        raw_ctr REAL NOT NULL,
+        PRIMARY KEY (channel_id, video_id, pacific_date)
+    );
+    CREATE TABLE snapshots (
+        id INTEGER PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id),
+        video_id TEXT NOT NULL,
+        taken_at TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        tags_json TEXT NOT NULL,
+        thumbnail_url TEXT,
+        thumbnail_local_path TEXT
+    );
+    CREATE TABLE experiments (
+        id INTEGER PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id),
+        video_id TEXT NOT NULL,
+        change_type TEXT NOT NULL,
+        hypothesis TEXT NOT NULL,
+        old_snapshot_id INTEGER NOT NULL REFERENCES snapshots(id),
+        new_value TEXT NOT NULL,
+        applied_at TEXT,
+        baseline_metrics_json TEXT,
+        status TEXT NOT NULL CHECK (status IN ('planned', 'applied', 'measured', 'rolled_back'))
+    );
+    CREATE INDEX experiments_by_channel ON experiments (channel_id, change_type);
+    """,
 ]
+
+
+@dataclass(frozen=True)
+class ReachRow:
+    """One video on one Pacific day. raw_ctr is kept exactly as YouTube reported it."""
+
+    video_id: str
+    day: date
+    impressions: int
+    raw_ctr: float
 
 
 class Storage(Protocol):
@@ -29,6 +80,14 @@ class Storage(Protocol):
     def add_quota_units(self, pacific_date: str, units: int) -> None: ...
 
     def quota_units_used(self, pacific_date: str) -> int: ...
+
+    def reach_reports(self, channel_id: str) -> dict[date, str]:
+        """Days with a stored reach report, and the id of that report."""
+        ...
+
+    def replace_reach_day(self, channel_id: str, day: date, report_id: str, rows: list[ReachRow]) -> None: ...
+
+    def reach_rows(self, channel_id: str) -> list[ReachRow]: ...
 
 
 class SqliteStorage:
@@ -41,6 +100,7 @@ class SqliteStorage:
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self._path)
+        connection.execute("PRAGMA foreign_keys = ON")
         try:
             with connection:
                 yield connection
@@ -72,3 +132,27 @@ class SqliteStorage:
         with self._connect() as db:
             row = db.execute("SELECT units FROM quota_usage WHERE pacific_date = ?", (pacific_date,)).fetchone()
         return row[0] if row else 0
+
+    def reach_reports(self, channel_id: str) -> dict[date, str]:
+        with self._connect() as db:
+            rows = db.execute("SELECT pacific_date, report_id FROM reach_reports WHERE channel_id = ?", (channel_id,))
+            return {date.fromisoformat(day): report_id for day, report_id in rows}
+
+    def replace_reach_day(self, channel_id: str, day: date, report_id: str, rows: list[ReachRow]) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM reach_daily WHERE channel_id = ? AND pacific_date = ?", (channel_id, day.isoformat()))
+            db.executemany(
+                "INSERT OR REPLACE INTO reach_daily VALUES (?, ?, ?, ?, ?)",
+                [(channel_id, row.video_id, row.day.isoformat(), row.impressions, row.raw_ctr) for row in rows],
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO reach_reports VALUES (?, ?, ?)", (channel_id, day.isoformat(), report_id)
+            )
+
+    def reach_rows(self, channel_id: str) -> list[ReachRow]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT video_id, pacific_date, impressions, raw_ctr FROM reach_daily WHERE channel_id = ?",
+                (channel_id,),
+            )
+            return [ReachRow(video, date.fromisoformat(day), count, ctr) for video, day, count, ctr in rows]

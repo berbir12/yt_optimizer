@@ -7,34 +7,30 @@ from pathlib import Path
 from . import oauth, paths
 from .connection_check import run_checks
 from .errors import YtOptimizerError
-from .quota import QuotaTracker
 from .server import create_server
-from .storage import SqliteStorage
+from .services import open_local_services
 from .token_store import LocalTokenStore
-from .youtube import YouTubeClient
 
 
-def _check() -> int:
-    credentials = oauth.load_credentials(LocalTokenStore(paths.token_file_path()))
-    storage = SqliteStorage(paths.database_path())
-    client = YouTubeClient(QuotaTracker(storage), credentials=credentials)
+def _check(create_reach_job: bool = False) -> int:
+    services = open_local_services()
     # Channel titles can hold characters the Windows console code page cannot print.
     sys.stdout.reconfigure(errors="replace")
-    return 0 if run_checks(client, storage, credentials) else 1
+    return 0 if run_checks(services, create_reach_job) else 1
 
 
 def _auth(client_secrets: Path) -> int:
     credentials = oauth.run_auth_flow(client_secrets)
     location = oauth.save_credentials(credentials, LocalTokenStore(paths.token_file_path()))
     print(f"Login saved to: {location}")
-    return _check()
+    return _check(create_reach_job=True)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="yt-optimizer", description="YouTube post-upload optimizer (MCP server).")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server over stdio (default)")
-    auth = commands.add_parser("auth", help="connect your YouTube channel")
+    auth = commands.add_parser("auth", help="connect your YouTube channel and start collecting impressions")
     auth.add_argument("--client-secrets", type=Path, help="OAuth client JSON downloaded from Google Cloud")
     commands.add_parser("check", help="check the saved login against each Google API")
     args = parser.parse_args(argv)

@@ -1,38 +1,22 @@
-"""Thin client over the YouTube Data API: quota accounting and readable errors."""
+"""Thin client over the YouTube Data API, with quota accounting."""
 
 from collections.abc import Iterator
 from typing import Any
 
-from google.auth.exceptions import RefreshError, TransportError
 from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
-from httplib2 import HttpLib2Error
 
-from .errors import NotAuthenticatedError, YtOptimizerError, explain_http_error
+from .errors import YtOptimizerError
+from .google_http import execute
 from .quota import READ_COST, QuotaTracker
 
 PAGE_SIZE = 50
-
-
-def execute(request: Any, api_name: str) -> dict:
-    try:
-        return request.execute()
-    except HttpError as error:
-        raise explain_http_error(error, api_name) from error
-    except RefreshError as error:
-        raise NotAuthenticatedError(
-            "Google rejected the saved login. Run `yt-optimizer auth` again. If this happens "
-            "every 7 days, your OAuth app is still in 'Testing' publishing status."
-        ) from error
-    except (TransportError, HttpLib2Error, OSError) as error:
-        raise YtOptimizerError(f"Could not reach {api_name}: {error}") from error
+VIDEO_PARTS = "snippet,statistics,contentDetails,status"
 
 
 class YouTubeClient:
-    def __init__(self, quota: QuotaTracker, **build_args: Any):
-        """build_args go to googleapiclient's build(): credentials=... or http=..."""
+    def __init__(self, quota: QuotaTracker, http: Any):
         self.quota = quota
-        self._api = build("youtube", "v3", cache_discovery=False, **build_args)
+        self._api = build("youtube", "v3", http=http, cache_discovery=False)
 
     def _read(self, request: Any) -> dict:
         self.quota.charge(READ_COST)  # charged up front: Google bills failed calls too
@@ -47,6 +31,13 @@ class YouTubeClient:
             )
         return response["items"][0]
 
+    def video(self, video_id: str, channel_id: str) -> dict:
+        request = self._api.videos().list(part=VIDEO_PARTS, id=video_id)
+        items = self._read(request).get("items", [])
+        if not items or items[0]["snippet"]["channelId"] != channel_id:
+            raise YtOptimizerError(f"Video {video_id!r} was not found on the connected channel.")
+        return items[0]
+
     def upload_pages(self, playlist_id: str) -> Iterator[list[dict]]:
         """Yield full video resources one page (up to 50) at a time, in uploads-playlist order."""
         page_token = None
@@ -58,7 +49,7 @@ class YouTubeClient:
             )
             ids = [item["contentDetails"]["videoId"] for item in page.get("items", [])]
             if ids:
-                request = self._api.videos().list(part="snippet,statistics,contentDetails,status", id=",".join(ids))
+                request = self._api.videos().list(part=VIDEO_PARTS, id=",".join(ids))
                 yield self._read(request).get("items", [])
             page_token = page.get("nextPageToken")
             if not page_token:
