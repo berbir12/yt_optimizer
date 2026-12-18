@@ -1,0 +1,47 @@
+# API notes
+
+Things that behaved differently than expected. Doc findings are from 2026-12-18.
+
+## Impressions and CTR are not in the Analytics query API
+
+`reports.query` has views, average view duration, average percentage viewed and retention, but
+no documented thumbnail impressions or CTR. Those are in the bulk **YouTube Reporting API**,
+added on 2026-01-15, as the `channel_reach_basic_a1` report: `date`, `channel_id`, `video_id`,
+`video_thumbnail_impressions`, `video_thumbnail_impressions_ctr`.
+
+- You create a job once, then download daily CSV files.
+- A new job backfills only the 30 days before it was created. Older impressions are not available.
+- The first report takes 24 to 48 hours (the docs give both numbers).
+- Files disappear after 60 days (30 for backfilled ones), so rows must be copied locally.
+- Corrections arrive as a new report for the same period and must replace the old rows.
+- The docs do not say whether CTR is 0-1 or 0-100. **To check against real data.**
+
+## Analytics data lags 48 to 72 hours
+
+It is also daily only, in Pacific time. A "72h after" window is therefore three whole Pacific
+days, and can be measured roughly 5 to 7 days after the change, not at 72 hours.
+
+## View counting changed on 2026-11-16
+
+Co-views now count in `views` and `estimatedMinutesWatched`, but not in `engagedViews`.
+Comparisons that cross that date are skewed.
+
+## videos.update clears what you leave out
+
+Updating `snippet` without `description` or `tags` erases them, and `title` and `categoryId`
+are required. Omitting `defaultAudioLanguage` resets it to en-US. Writes must send the whole
+current snippet back. Title updates are also blocked while a Title Test & Compare is running.
+
+## Logins expire weekly in Testing mode
+
+OAuth apps that are External and in "Testing" get refresh tokens that last 7 days.
+
+## Conflicting scope docs
+
+The `reports.query` page says it now requires `youtube.readonly`, but its own scope table omits
+that scope. We request `youtube.force-ssl` and `yt-analytics.readonly`. **To confirm on the
+first real `auth` run**, which probes the API.
+
+## MCP SDK 2.x
+
+`FastMCP` is now called `MCPServer`.

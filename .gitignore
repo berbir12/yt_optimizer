@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.pytest_cache/
+dist/
+*.db
+# Never commit OAuth secrets
+client_secret*.json
+token.json
