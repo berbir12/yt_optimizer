@@ -3,6 +3,7 @@
 from datetime import date
 
 MEASUREMENT_WINDOW_DAYS = 7
+MAX_EDITS_INCLUDING_UNDONE = 3  # per video and measurement period, see edit_limit.py
 MIN_IMPRESSIONS_PER_WINDOW = 1000  # below this, before/after verdicts are always inconclusive
 
 # Days on which YouTube changed how a metric is counted. Numbers from before and after one of

@@ -5,6 +5,7 @@ midway, the old values are already stored and rollback_change can restore them.
 """
 
 import difflib
+import threading
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Literal
 
 from .config import MEASUREMENT_WINDOW_DAYS
 from .diagnose_video import SHORTS_WINDOW_DAYS, is_short, last_complete_day, publish_day
+from .edit_limit import blocked_until, limit_message
 from .errors import YtOptimizerError
 from .quota import WRITE_COST
 from .reach import sync_reach
@@ -37,6 +39,10 @@ ASK_FIRST = (
     "Nothing was changed. Show the user this change and the warnings, and call again with dry_run=false "
     "only after they approve it."
 )
+
+
+# Clients may call tools in parallel. One edit at a time, so that the limit sees the previous one.
+_one_edit_at_a_time = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -157,8 +163,8 @@ def _measurability_warnings(services: Services, channel_id: str, video: dict) ->
     ]
     if unmeasured:
         warnings.append(
-            f"This video already has unmeasured experiments: {unmeasured}. Another change now makes it "
-            "impossible to tell which one had an effect."
+            f"This video already has unmeasured experiments: {unmeasured}. Measure them first, "
+            "because another change can make it impossible to tell which one had an effect."
         )
     return warnings
 
@@ -172,6 +178,19 @@ def apply_change(
     dry_run: bool,
     pattern: str | None = None,
 ) -> dict:
+    with _one_edit_at_a_time:
+        return _apply_change(services, video_id, change_type, new_value, hypothesis, dry_run, pattern)
+
+
+def _apply_change(
+    services: Services,
+    video_id: str,
+    change_type: ChangeType,
+    new_value: str,
+    hypothesis: str,
+    dry_run: bool,
+    pattern: str | None,
+) -> dict:
     hypothesis = hypothesis.strip()
     if not hypothesis:
         raise YtOptimizerError("Give a hypothesis: one sentence on why this change should help.")
@@ -179,6 +198,9 @@ def apply_change(
     channel_id = channel["id"]
     video = services.youtube.video(video_id, channel_id)
     edit = _plan(video, change_type, new_value)
+    blocked = blocked_until(services.storage.experiments(channel_id), video_id)
+    if blocked and not dry_run:
+        raise YtOptimizerError(f"{limit_message(blocked)} Nothing was changed.")
 
     warnings = _measurability_warnings(services, channel_id, video)
     if edit.field != "thumbnail" and (warning := language_warning(video)):
@@ -196,7 +218,8 @@ def apply_change(
         "note": NOTE,
     }
     if dry_run:
-        return {"applied": False, "next_step": ASK_FIRST, **result, "quota": services.youtube.quota.summary()}
+        next_step = f"Nothing was changed. {limit_message(blocked)}" if blocked else ASK_FIRST
+        return {"applied": False, "next_step": next_step, **result, "quota": services.youtube.quota.summary()}
 
     services.youtube.quota.require(WRITE_COST)
     services.storage.save_channel(channel_id, channel["snippet"]["title"])

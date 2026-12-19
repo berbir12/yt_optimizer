@@ -99,6 +99,7 @@ def create_server(open_services: Callable[[], Services] = open_local_services) -
         PNG, or chapter lines such as "0:00 Intro" (replacing the description's chapter list).
         hypothesis is one sentence on why this should help. pattern is a short reusable name for the
         idea, such as "question title": the playbook groups by it, so reuse earlier names.
+        Each video can be edited about once a week. The preview says if it is too early.
         """
         with tool_errors():
             return changes.apply_change(

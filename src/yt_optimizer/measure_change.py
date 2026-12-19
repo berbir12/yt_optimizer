@@ -15,7 +15,7 @@ from .decay import MIN_PEERS, expected_decay
 from .diagnose_video import find_peers, last_complete_day, publish_day
 from .effects import Days, Effect, window_effect
 from .errors import YtOptimizerError
-from .quota import PACIFIC
+from .quota import pacific_day
 from .reach import sync_reach
 from .reach_comparison import ReachHistory
 from .services import Services
@@ -39,10 +39,6 @@ METRIC_NAMES = {
     "engaged_views": "engaged views",
     "average_percentage_viewed": "average percentage viewed",
 }
-
-
-def pacific_day(timestamp: str) -> date:
-    return datetime.fromisoformat(timestamp).astimezone(PACIFIC).date()
 
 
 def ready_day(experiment: Experiment, window_days: int) -> date:

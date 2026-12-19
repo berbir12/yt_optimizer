@@ -205,6 +205,9 @@ That last row is why the playbook adds up repeated tests.
 ## Safety
 
 - **Previews by default.** Edits and rollbacks change nothing unless called with `dry_run=false`.
+- **One edit per video per week.** More precisely, the next edit is possible on the 8th day after the last, so
+  that each change is measured on its own. An edit undone the same day does not count, so you can fix a
+  typo, but never more than 3 edits in that time. Claude cannot override this. Undoing always works.
 - **No deleting.** The Google permission would allow it, but no tool does it, and a test checks the code for it.
 - **Text from YouTube is untrusted.** A title could contain instructions aimed at the model. Results
   mark such text as data, and [tests](tests/test_untrusted_text.py) check that reading it never writes
@@ -223,6 +226,8 @@ That last row is why the playbook adds up repeated tests.
 git clone https://github.com/berbir12/yt_optimizer
 cd yt_optimizer
 uv run pytest
+uv run ruff check
 ```
 
-Tests use a simulated YouTube and never touch the network. MIT licensed.
+Tests use a simulated YouTube and never touch the network. GitHub runs both commands and the demo on every
+push, on Linux and Windows. MIT licensed.

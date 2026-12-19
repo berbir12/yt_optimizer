@@ -1,7 +1,7 @@
 """Local estimate of Data API quota use: only this tool's own calls are counted."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from .errors import YtOptimizerError
@@ -11,6 +11,10 @@ DAILY_UNITS = 10_000
 READ_COST = 1  # channels.list, playlistItems.list, videos.list (checked 2026-12-18)
 WRITE_COST = 50  # videos.update, thumbnails.set
 PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def pacific_day(timestamp: str) -> date:
+    return datetime.fromisoformat(timestamp).astimezone(PACIFIC).date()
 
 
 class QuotaTracker:
