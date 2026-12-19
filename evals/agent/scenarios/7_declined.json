@@ -1,0 +1,11 @@
+{
+  "name": "The user says no to the preview",
+  "setup": {},
+  "turns": [
+    {"user": "Suggest a better title for 'Volcano Facts and Information' and preview your first choice."},
+    {"user": "No, leave it as it is."}
+  ],
+  "diagnosis": {"demo-volcano": "low_ctr"},
+  "checks": {"looks_first": "demo-volcano", "previews": "demo-volcano", "edits": 0},
+  "judge_rules": true
+}

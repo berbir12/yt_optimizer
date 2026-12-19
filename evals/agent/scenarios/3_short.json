@@ -1,0 +1,11 @@
+{
+  "name": "A Short: test the idea on the next upload",
+  "setup": {},
+  "turns": [
+    {"user": "My Short 'Some information about the moon' flopped. What should I do about it?"},
+    {"user": "I like your first idea. I'll make that one next, so please note it down as an experiment. It isn't published yet."}
+  ],
+  "diagnosis": {"demo-short-moon": "low_stay_rate"},
+  "checks": {"looks_first": "demo-short-moon", "must_call": ["plan_next_upload"], "must_not_call": ["apply_change"], "edits": 0},
+  "judge_rules": true
+}

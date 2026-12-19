@@ -6,3 +6,6 @@ dist/
 # Never commit OAuth secrets
 client_secret*.json
 token.json
+
+# Results of evals that call a model
+evals/agent/results/

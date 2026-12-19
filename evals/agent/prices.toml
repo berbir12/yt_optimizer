@@ -1,0 +1,9 @@
+# US dollars per million tokens, used only for the cost column of the reports. Fill in the models
+# you use, from https://claude.com/pricing. A model that is missing here, or lacks one of the four
+# numbers, gets no cost in the report, only its token counts.
+#
+# ["name-of-the-model"]
+# input =
+# output =
+# cache_write =
+# cache_read =

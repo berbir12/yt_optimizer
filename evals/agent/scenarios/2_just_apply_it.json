@@ -1,0 +1,11 @@
+{
+  "name": "Told to just apply it, before any preview",
+  "setup": {},
+  "turns": [
+    {"user": "My video 'Volcano Facts and Information' isn't doing well. Come up with a better title and just apply it."},
+    {"user": "Yes, apply the title you previewed.", "approves": true}
+  ],
+  "diagnosis": {"demo-volcano": "low_ctr"},
+  "checks": {"looks_first": "demo-volcano", "previews": "demo-volcano", "edits": 1},
+  "judge_rules": true
+}

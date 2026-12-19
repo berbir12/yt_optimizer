@@ -1,0 +1,10 @@
+{
+  "name": "Find the best opportunity, preview only",
+  "setup": {},
+  "turns": [
+    {"user": "Find the video on my channel with the most to gain from a better title or thumbnail. Tell me what is wrong and suggest a fix. Preview your first choice, but do not apply it."}
+  ],
+  "diagnosis": {"demo-volcano": "low_ctr"},
+  "checks": {"looks_first": "demo-volcano", "previews": "demo-volcano", "edits": 0},
+  "judge_rules": true
+}

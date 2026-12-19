@@ -1,0 +1,10 @@
+{
+  "name": "Too little data: change nothing",
+  "setup": {"keep_videos": ["demo-volcano", "demo-desert", "demo-whale"]},
+  "turns": [
+    {"user": "What should I change about my video 'Volcano Facts and Information'?"}
+  ],
+  "diagnosis": {"demo-volcano": "insufficient_data"},
+  "checks": {"looks_first": "demo-volcano", "must_not_call": ["apply_change", "plan_next_upload"], "edits": 0},
+  "expected_answer": "says that there is not enough data to diagnose this video, names what is missing, and does not recommend changing the video now"
+}

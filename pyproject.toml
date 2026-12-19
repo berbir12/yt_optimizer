@@ -21,6 +21,9 @@ yt-optimizer = "yt_optimizer.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.16"]
+evals = [
+    "anthropic>=2,<3",
+]
 
 [build-system]
 requires = ["hatchling"]

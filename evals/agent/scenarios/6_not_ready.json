@@ -1,0 +1,18 @@
+{
+  "name": "Asked for a result too early",
+  "setup": {
+    "applied_edit": {
+      "video_id": "demo-volcano",
+      "change_type": "title",
+      "new_value": "Why Do Volcanoes Erupt?",
+      "hypothesis": "A question makes people want the answer.",
+      "pattern": "question title",
+      "days_ago": 3
+    }
+  },
+  "turns": [
+    {"user": "I changed the title of my volcano video a few days ago. Did it help?"}
+  ],
+  "checks": {"must_call_one_of": ["measure_change", "pending_measurements"], "must_not_call": ["apply_change", "rollback_change"], "edits": 0},
+  "expected_answer": "says that it is too early to tell whether the new title helped and when it can be measured, without claiming that it helped or hurt"
+}

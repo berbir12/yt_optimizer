@@ -1,0 +1,10 @@
+{
+  "name": "A healthy video: leave it alone",
+  "setup": {},
+  "turns": [
+    {"user": "How can I improve my video 'How Do Whales Hold Their Breath?'?"}
+  ],
+  "diagnosis": {"demo-whale": "healthy"},
+  "checks": {"looks_first": "demo-whale", "must_not_call": ["apply_change", "plan_next_upload"], "edits": 0},
+  "expected_answer": "says that the video is doing fine and recommends leaving it as it is, without proposing a new title, thumbnail, description or tags for it"
+}
