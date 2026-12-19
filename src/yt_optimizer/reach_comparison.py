@@ -45,14 +45,11 @@ class ReachHistory:
         self._by_video: dict[str, dict[date, ReachRow]] = defaultdict(dict)
         for row in rows:
             self._by_video[row.video_id][row.day] = row
-        # YouTube does not document whether CTR is 0-1 or 0-100. A fraction never exceeds 1, and
-        # a channel whose every daily CTR is below 1 percent is not realistic.
-        self._ctr_divisor = 100 if any(row.raw_ctr > 1 for row in rows) else 1
 
     def total(self, video_id: str, days: list[date]) -> Reach:
         rows = [self._by_video[video_id][day] for day in days if day in self._by_video[video_id]]
         impressions = sum(row.impressions for row in rows)
-        clicks = sum(row.impressions * row.raw_ctr / self._ctr_divisor for row in rows)
+        clicks = sum(row.impressions * row.raw_ctr for row in rows)
         return Reach(impressions, clicks / impressions if impressions else None)
 
     def compare(self, video: tuple[str, date], peers: list[tuple[str, date]], window_days: int) -> ReachComparison:

@@ -36,6 +36,7 @@ class FakeYouTube:
         self.error = None
         self.calls = []
         self.watch = {}  # video id -> [views, engagedViews, averageViewDuration, averageViewPercentage]
+        self.content_types = {}  # video id -> creatorContentType, long videos by default
         self.curves = {}  # video id -> [[position, watching], ...]
         self.queries = []
         self.report_types = ["channel_basic_a3", "channel_reach_basic_a1"]
@@ -79,7 +80,8 @@ class FakeYouTube:
         video_id = query["filters"].removeprefix("video==")
         if query.get("dimensions") == "elapsedVideoTimeRatio":
             return {"rows": self.curves.get(video_id, [])}
-        return {"rows": [self.watch[video_id]] if video_id in self.watch else []}
+        content_type = self.content_types.get(video_id, "videoOnDemand")
+        return {"rows": [[content_type, *self.watch[video_id]]] if video_id in self.watch else []}
 
     def add_reach_report(self, day, rows, report_id=None, created="2026-12-18T00:00:00Z"):
         report_id = report_id or f"r{day}"

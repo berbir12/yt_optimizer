@@ -80,3 +80,16 @@ def test_rejects_videos_it_cannot_diagnose(services, channel):
     for video_id, message in [("missing", "not found"), ("theirs", "not found"), ("fresh", "too new")]:
         with pytest.raises(YtOptimizerError, match=message):
             diagnose_video(services, video_id, 10, NOW)
+
+
+def test_shorts_are_compared_with_shorts_over_five_days(services, channel):
+    for name in ["s1", "s2", "s3", "clip"]:
+        upload(channel, name, date(2026, 12, 1), duration="PT40S")
+    for name in ["short", "s1", "s2", "s3"]:
+        channel.content_types[name] = "shorts"  # "clip" is a landscape video of the same length
+    result = diagnose_video(services, "short", 10, NOW)
+    assert result["label"] == "healthy"
+    assert result["video"]["format"] == "short"
+    assert result["compared_over"].startswith("first 5 days")
+    assert {peer["video_id"] for peer in result["compared_with"]} == {"s1", "s2", "s3"}
+    assert "ctr_percent" not in result["comparison"]

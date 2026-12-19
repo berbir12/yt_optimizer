@@ -54,10 +54,12 @@ def create_server(open_services: Callable[[], Services] = open_local_services) -
     ) -> dict:
         """Explain why one video is underperforming, compared with this channel's own past videos.
 
-        Compares impressions, CTR, views, watch time and the retention curve with the median of the
-        latest `compare_with` videos of similar length, at the same age. The label is the most
-        likely cause: low_ctr, early_dropoff, mid_dropoff, low_retention, low_impressions,
-        low_views, healthy or insufficient_data. Always pass on the confidence level and caveats.
+        Compares views, watch time and the retention curve with the median of the latest
+        `compare_with` videos of the same format, at the same age. Long videos are also judged on
+        impressions and CTR, Shorts on stay rate (viewers who did not swipe away). The label is the
+        most likely cause: low_ctr, low_stay_rate, early_dropoff, mid_dropoff, low_retention,
+        low_impressions, low_views, healthy or insufficient_data. Always pass on the confidence
+        level and caveats.
         Takes several seconds, longer with a higher compare_with.
         """
         with tool_errors():

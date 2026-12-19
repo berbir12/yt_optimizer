@@ -18,6 +18,12 @@ class WatchStats:
     engaged_views: int
     average_view_seconds: float
     average_view_percentage: float
+    content_type: str  # shorts, videoOnDemand, liveStream, ...
+
+    @property
+    def stay_rate(self) -> float:
+        """Share of views that became engaged views. For Shorts: who stayed instead of swiping."""
+        return self.engaged_views / self.views
 
 
 # (position in the video from 0 to 1, share of viewers watching). Rewatching can exceed 1.
@@ -38,11 +44,19 @@ class AnalyticsClient:
         self._query(start, end, metrics="views")
 
     def watch_stats(self, video_id: str, start: date, end: date) -> WatchStats | None:
-        rows = self._query(start, end, metrics=",".join(WATCH_METRICS), filters=f"video=={video_id}")
-        if not rows or not rows[0][0]:
+        rows = self._query(
+            start,
+            end,
+            metrics=",".join(WATCH_METRICS),
+            dimensions="creatorContentType",
+            filters=f"video=={video_id}",
+        )
+        if not rows:
             return None
-        views, engaged, seconds, percentage = rows[0]
-        return WatchStats(int(views), int(engaged or 0), float(seconds), float(percentage))
+        content_type, views, engaged, seconds, percentage = max(rows, key=lambda row: row[1])
+        if not views:
+            return None
+        return WatchStats(int(views), int(engaged or 0), float(seconds), float(percentage), content_type)
 
     def retention(self, video_id: str, start: date, end: date) -> RetentionCurve:
         rows = self._query(

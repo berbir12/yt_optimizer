@@ -66,7 +66,7 @@ MIGRATIONS = [
 
 @dataclass(frozen=True)
 class ReachRow:
-    """One video on one Pacific day. raw_ctr is kept exactly as YouTube reported it."""
+    """One video on one Pacific day. raw_ctr is a fraction from 0 to 1, as YouTube reports it."""
 
     video_id: str
     day: date

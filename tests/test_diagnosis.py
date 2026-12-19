@@ -28,7 +28,7 @@ def curve(hook_loss=0.3, drop_at=None, drop=0.0):
 
 def video(views=1000, percentage=50.0, engaged=None, **shape):
     engaged = views if engaged is None else engaged
-    return VideoData(DURATION, WatchStats(views, engaged, 300, percentage), curve(**shape))
+    return VideoData(DURATION, WatchStats(views, engaged, 300, percentage, "videoOnDemand"), curve(**shape))
 
 
 def reach(impressions=10_000, ctr=0.05, basis="same_age"):
@@ -52,13 +52,13 @@ PEERS = [video()] * 5
     ],
 )
 def test_labels(subject, subject_reach, label):
-    result = diagnose(subject, PEERS, subject_reach)
+    result = diagnose(subject, PEERS, subject_reach, is_short=False)
     assert result["label"] == label
     assert result["confidence"]["level"] in {"medium", "high"}
 
 
 def test_mid_dropoff_names_the_timestamp():
-    result = diagnose(video(drop_at=0.5, drop=0.2), PEERS, reach())
+    result = diagnose(video(drop_at=0.5, drop=0.2), PEERS, reach(), is_short=False)
     drop = result["retention"]["biggest_drop_after_hook"]
     start, end = (int(t.split(":")[0]) * 60 + int(t.split(":")[1]) for t in (drop["from"], drop["to"]))
     assert start <= 300 <= end
@@ -67,38 +67,38 @@ def test_mid_dropoff_names_the_timestamp():
 
 def test_noise_is_not_a_low_ctr():
     # 3% against 5% looks bad, but 150 impressions cannot tell them apart.
-    result = diagnose(video(), PEERS, reach(impressions=150, ctr=0.03))
+    result = diagnose(video(), PEERS, reach(impressions=150, ctr=0.03), is_short=False)
     assert "low_ctr" not in [finding["label"] for finding in result["findings"]]
 
 
 def test_small_numbers_mean_low_confidence():
-    result = diagnose(video(views=60), PEERS, reach(impressions=900))
+    result = diagnose(video(views=60), PEERS, reach(impressions=900), is_short=False)
     assert result["confidence"]["level"] == "low"
     assert "900 impressions" in result["confidence"]["reason"]
 
 
 def test_never_healthy_without_impression_data():
     missing = ReachComparison("none", "no data")
-    result = diagnose(video(), PEERS, missing)
+    result = diagnose(video(), PEERS, missing, is_short=False)
     assert result["label"] == "insufficient_data"
     assert result["not_checked"] == ["CTR", "impressions"]
-    assert diagnose(video(views=100), PEERS, missing)["label"] == "low_views"
+    assert diagnose(video(views=100), PEERS, missing, is_short=False)["label"] == "low_views"
 
 
 def test_too_few_peers_gives_no_verdict():
-    result = diagnose(video(hook_loss=0.6), PEERS[:2], ReachComparison("none", "no data"))
+    result = diagnose(video(hook_loss=0.6), PEERS[:2], ReachComparison("none", "no data"), is_short=False)
     assert result["label"] == "insufficient_data"
 
 
 def test_video_without_any_analytics():
-    result = diagnose(VideoData(DURATION, None, []), PEERS, reach(impressions=3, ctr=0.0))
+    result = diagnose(VideoData(DURATION, None, []), PEERS, reach(impressions=3, ctr=0.0), is_short=False)
     assert result["label"] == "low_impressions"
     assert result["confidence"]["level"] == "low"
 
 
 def test_co_views_do_not_hide_low_views():
     # Raw views are equal, but half of this video's are co-views its older peers never counted.
-    result = diagnose(video(views=1000, engaged=400), PEERS, ReachComparison("none", "no data"))
+    result = diagnose(video(views=1000, engaged=400), PEERS, ReachComparison("none", "no data"), is_short=False)
     assert result["label"] == "low_views"
 
 
@@ -163,9 +163,44 @@ def test_no_reach_history():
     assert ReachHistory([], set()).compare(("x", START), [], 28).basis == "none"
 
 
-@pytest.mark.parametrize("scale", [1, 100])
-def test_ctr_is_weighted_and_accepts_fractions_or_percentages(scale):
-    history = ReachHistory(
-        [ReachRow("x", START, 900, 0.02 * scale), ReachRow("x", START + timedelta(days=1), 100, 0.12 * scale)], days(2)
-    )
+def test_ctr_is_weighted_by_impressions():
+    history = ReachHistory([ReachRow("x", START, 900, 0.02), ReachRow("x", START + timedelta(days=1), 100, 0.12)], days(2))
     assert history.total("x", sorted(days(2))).ctr == pytest.approx(0.03)
+
+
+NO_REACH = ReachComparison("none", "not used for Shorts")
+
+
+def short(views=1000, stay=0.5, percentage=70.0, **shape):
+    return VideoData(30, WatchStats(views, round(views * stay), 20, percentage, "shorts"), curve(**shape))
+
+
+SHORTS = [short()] * 6
+
+
+@pytest.mark.parametrize(
+    ("subject", "label"),
+    [
+        (short(), "healthy"),
+        (short(stay=0.3), "low_stay_rate"),
+        (short(hook_loss=0.6), "early_dropoff"),
+        (short(drop_at=0.5, drop=0.2), "mid_dropoff"),
+        (short(percentage=40), "low_retention"),
+        (short(views=400), "low_views"),
+        # 60 views but 30 engaged: a drop in so few people means nothing.
+        (short(views=60, drop_at=0.5, drop=0.3), "low_views"),
+    ],
+)
+def test_shorts_labels_need_no_impressions(subject, label):
+    assert diagnose(subject, SHORTS, NO_REACH, is_short=True)["label"] == label
+
+
+def test_a_drop_every_short_has_is_not_a_problem():
+    dropping = short(drop_at=0.5, drop=0.2)
+    assert diagnose(dropping, [dropping] * 6, NO_REACH, is_short=True)["label"] == "healthy"
+
+
+def test_stay_rate_noise_is_not_a_problem():
+    # 39% against 50%, on 60 views.
+    result = diagnose(short(views=60, stay=0.39), SHORTS, NO_REACH, is_short=True)
+    assert "low_stay_rate" not in [finding["label"] for finding in result["findings"]]
