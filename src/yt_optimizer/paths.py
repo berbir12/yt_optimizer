@@ -21,5 +21,9 @@ def default_client_secrets_path() -> Path:
     return data_dir() / "client_secret.json"
 
 
+def thumbnails_dir() -> Path:
+    return data_dir() / "thumbnails"
+
+
 def token_file_path() -> Path:
     return data_dir() / "token.json"

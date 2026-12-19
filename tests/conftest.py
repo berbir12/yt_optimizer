@@ -11,6 +11,7 @@ from yt_optimizer.quota import QuotaTracker
 from yt_optimizer.reach import ReportingClient
 from yt_optimizer.services import Services
 from yt_optimizer.storage import SqliteStorage
+from yt_optimizer.thumbnails import ThumbnailStore
 from yt_optimizer.youtube import YouTubeClient
 
 
@@ -43,14 +44,22 @@ class FakeYouTube:
         self.jobs = []
         self.reports = []
         self.files = {}  # download url -> csv text
+        self.images = {}  # thumbnail url -> bytes served by the image server
+        self.uploaded = {}  # video id -> bytes of its real current thumbnail
+        self.write_error = None
 
     def request(self, uri, method="GET", **kwargs):
         url = urlparse(uri)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         endpoint = url.path.rsplit("/", 1)[-1]
         self.calls.append(endpoint)
+        if url.hostname == "i.ytimg.com":
+            assert "authorization" not in {key.lower() for key in kwargs.get("headers") or {}}
+            image = self.images.get(uri)
+            return httplib2.Response({"status": 200 if image else 404}), image or b""
+        if method != "GET" and url.path != "/v1/jobs":
+            return self._change(method, url.path, query, kwargs["body"])
         if method == "POST":
-            assert url.path == "/v1/jobs"
             job = {**json.loads(kwargs["body"]), "id": "job1", "createTime": "2026-12-18T00:00:00Z"}
             self.jobs.append(job)
             return self._reply(200, job)
@@ -70,6 +79,28 @@ class FakeYouTube:
         if url.path == "/v1/jobs/job1/reports":
             return self._reply(200, {"reports": self.reports})
         return self._reply(200, getattr(self, f"_{endpoint}")(query))
+
+    def _change(self, method, path, query, body):
+        if self.write_error:
+            status, reason = self.write_error
+            return self._reply(status, {"error": {"code": status, "message": "nope", "errors": [{"reason": reason}]}})
+        if (method, path) == ("POST", "/upload/youtube/v3/thumbnails/set"):
+            # As on YouTube, the image server keeps serving the old picture for a while.
+            self.uploaded[query["videoId"]] = body
+            return self._reply(200, {"items": []})
+        assert (method, path, query["part"]) == ("PUT", "/youtube/v3/videos", "snippet")
+        sent = json.loads(body)
+        video = next(v for v in self.videos if v["id"] == sent["id"])
+        new = sent["snippet"]
+        assert new["title"] and new["categoryId"]
+        snippet = video["snippet"]
+        # Whatever is left out is erased or reset, except the default language.
+        snippet.update(title=new["title"], categoryId=new["categoryId"], description=new.get("description", ""))
+        snippet["defaultAudioLanguage"] = new.get("defaultAudioLanguage", "en-US")
+        snippet.pop("tags", None)
+        if new.get("tags"):
+            snippet["tags"] = new["tags"]
+        return self._reply(200, video)
 
     def _reply(self, status, body):
         response = httplib2.Response({"status": status, "content-type": "application/json"})
@@ -130,5 +161,6 @@ def client(fake_youtube, storage):
 
 
 @pytest.fixture
-def services(fake_youtube, storage, client):
-    return Services(storage, client, AnalyticsClient(fake_youtube), ReportingClient(fake_youtube))
+def services(fake_youtube, storage, client, tmp_path):
+    thumbnails = ThumbnailStore(fake_youtube, tmp_path / "thumbnails")
+    return Services(storage, client, AnalyticsClient(fake_youtube), ReportingClient(fake_youtube), thumbnails)

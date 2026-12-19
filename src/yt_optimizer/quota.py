@@ -4,10 +4,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+from .errors import YtOptimizerError
 from .storage import Storage
 
 DAILY_UNITS = 10_000
 READ_COST = 1  # channels.list, playlistItems.list, videos.list (checked 2026-12-18)
+WRITE_COST = 50  # videos.update, thumbnails.set
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
@@ -21,6 +23,15 @@ class QuotaTracker:
 
     def charge(self, units: int) -> None:
         self._storage.add_quota_units(self._today(), units)
+
+    def require(self, units: int) -> None:
+        """Refuse work that would go over the daily budget."""
+        remaining = self.summary()["estimated_units_remaining"]
+        if units > remaining:
+            raise YtOptimizerError(
+                f"This needs {units} quota units and about {remaining} are left today, so nothing was changed. "
+                "Quota resets at midnight Pacific time."
+            )
 
     def summary(self) -> dict:
         used = self._storage.quota_units_used(self._today())

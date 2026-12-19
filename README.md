@@ -3,7 +3,8 @@
 An MCP server that treats every YouTube video as a small experiment: diagnose why it
 underperforms, change one thing, measure whether it helped, and remember the result.
 
-**Status:** phase 2. You can connect a channel, list its videos and diagnose them.
+**Status:** phase 3. You can diagnose videos, get suggestions, and make changes that can be undone.
+Measuring results and the playbook come next.
 
 ## Connect your channel
 
@@ -62,6 +63,21 @@ Then ask "what's wrong with my last 5 videos?"
 | --- | --- |
 | `list_videos` | Recent uploads with basic stats. |
 | `diagnose_video` | Names the most likely problem, compared with your own past videos at the same age. |
+| `suggest_fixes` | Gives Claude the diagnosis, your best titles and instructions, so it can write suggestions. |
+| `apply_change` | Previews or makes one change: title, description, tags, thumbnail or chapters. |
+| `rollback_change` | Previews or undoes a change, even weeks later. |
+
+### Changes are safe by default
+
+`apply_change` and `rollback_change` only show a preview unless they are called with
+`dry_run=false`. Before every edit, the current title, description, tags and thumbnail are saved
+on your computer. If that fails, nothing is changed. No tool can delete anything.
+
+### Shorts work differently
+
+Most Shorts views come from a feed where people swipe instead of clicking, and arrive within a few
+days. So Shorts are judged on stay rate (engaged views divided by views) and retention, not CTR, and
+suggestions are for your next upload, because an edit afterwards can hardly be measured.
 
 ## Develop
 

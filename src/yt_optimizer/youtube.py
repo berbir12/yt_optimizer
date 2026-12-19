@@ -4,11 +4,13 @@ from collections.abc import Iterator
 from typing import Any
 
 from googleapiclient.discovery import build
+from googleapiclient.http import MediaInMemoryUpload
 
 from .errors import YtOptimizerError
 from .google_http import execute
-from .quota import READ_COST, QuotaTracker
+from .quota import READ_COST, WRITE_COST, QuotaTracker
 
+API_NAME = "YouTube Data API v3"
 PAGE_SIZE = 50
 VIDEO_PARTS = "snippet,statistics,contentDetails,status"
 
@@ -20,7 +22,20 @@ class YouTubeClient:
 
     def _read(self, request: Any) -> dict:
         self.quota.charge(READ_COST)  # charged up front: Google bills failed calls too
-        return execute(request, "YouTube Data API v3")
+        return execute(request, API_NAME)
+
+    def _write(self, request: Any) -> dict:
+        self.quota.require(WRITE_COST)
+        self.quota.charge(WRITE_COST)
+        return execute(request, API_NAME)
+
+    def update_snippet(self, video_id: str, snippet: dict) -> dict:
+        """snippet must be complete: YouTube clears what is missing."""
+        return self._write(self._api.videos().update(part="snippet", body={"id": video_id, "snippet": snippet}))
+
+    def set_thumbnail(self, video_id: str, content: bytes, mime_type: str) -> None:
+        media = MediaInMemoryUpload(content, mimetype=mime_type)
+        self._write(self._api.thumbnails().set(videoId=video_id, media_body=media))
 
     def my_channel(self) -> dict:
         response = self._read(self._api.channels().list(part="snippet,contentDetails", mine=True))

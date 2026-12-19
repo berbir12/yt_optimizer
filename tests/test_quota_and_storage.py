@@ -1,4 +1,5 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 from yt_optimizer.quota import QuotaTracker
@@ -29,3 +30,11 @@ def test_upgrades_a_phase_1_database(tmp_path):
     storage = SqliteStorage(path)
     assert storage.quota_units_used("2026-12-18") == 7
     assert storage.reach_rows("UC1") == []
+
+
+def test_parallel_first_use_upgrades_once(tmp_path):
+    for attempt in range(10):
+        path = tmp_path / f"{attempt}.db"
+        with ThreadPoolExecutor(8) as pool:
+            stores = list(pool.map(lambda _, path=path: SqliteStorage(path), range(8)))
+        assert stores[0].experiments("UC1") == []

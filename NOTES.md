@@ -14,10 +14,10 @@ added on 2026-01-15, as the `channel_reach_basic_a1` report: `date`, `channel_id
 - The first report takes 24 to 48 hours (the docs give both numbers).
 - Files disappear after 60 days (30 for backfilled ones), so rows must be copied locally.
 - Corrections arrive as a new report for the same period and must replace the old rows.
-- The docs do not say whether CTR is 0-1 or 0-100. We store the raw value and treat the channel as
-  using percentages if any value is above 1. **To check against real data.**
-- The docs say these reports are "available for channels", with no eligibility condition. `auth`
-  still checks `reportTypes.list` before creating the job. **To confirm on a real channel.**
+- The docs do not say whether CTR is 0-1 or 0-100. Real files use 0-1: one video had 4 impressions
+  and a CTR of 0.25.
+- The docs say these reports are "available for channels", with no eligibility condition. Confirmed
+  on a small channel of only Shorts. The first files arrived within a day, in no particular order.
 - A job can expire if its reports are not downloaded "for a prolonged period of time".
 
 ## Analytics data lags 48 to 72 hours
@@ -35,8 +35,9 @@ either window, or between the two.
 ## videos.update clears what you leave out
 
 Updating `snippet` without `description` or `tags` erases them, and `title` and `categoryId`
-are required. Omitting `defaultAudioLanguage` resets it to en-US. Writes must send the whole
-current snippet back. Title updates are also blocked while a Title Test & Compare is running.
+are required. Writes must send the whole current snippet back. Omitting `defaultAudioLanguage` resets
+it to en-US, so editing a video that never had one labels it as English. We send the text language
+instead if there is one, and warn otherwise. Title updates are also blocked while a Title Test & Compare is running.
 
 ## Logins expire weekly in Testing mode
 
@@ -52,14 +53,28 @@ Google account. Untested here, including with Brand Account channels.
 ## Conflicting scope docs
 
 The `reports.query` page says it now requires `youtube.readonly`, but its own scope table omits
-that scope. We request `youtube.force-ssl` and `yt-analytics.readonly`. **To confirm on the
-first real `auth` run**, which probes the API.
+that scope. `youtube.force-ssl` plus `yt-analytics.readonly` works on a real channel.
 
 ## MCP SDK 2.x
 
 `FastMCP` is now called `MCPServer`.
 
-## Shorts are not labelled
+## Shorts are not labelled in the Data API
 
-The Data API does not say whether a video is a Short. Videos are compared only with others on the
-same side of 3 minutes, which puts short horizontal videos in the same group as Shorts.
+The Analytics dimension `creatorContentType` gives `shorts` or `videoOnDemand`. It works with a
+filter on one video, but not together with the `video` dimension.
+
+## Shorts need different rules
+
+On the first real channel (all Shorts), 88% of views came from the Shorts feed, and videos got 96 to
+99% of their views in the first 5 days. CTR says nothing there, and before/after tests of an edit
+have almost no traffic left to measure. The first version of the diagnosis called a hit video broken,
+because every Short loses viewers steadily and the biggest drop always looks like a problem. Drops
+are now compared with other Shorts at the same moment.
+
+## Thumbnails cannot be fully restored
+
+There is no API for going back to an automatic thumbnail, or for downloading the original upload.
+Rollback uploads the largest copy YouTube serves, as a custom thumbnail. `shortsAspectRatio` (the
+vertical image) exists only for Shorts with a custom thumbnail. Image servers cache for 2 hours, so
+right after a change the old picture may still be served. We remember our own uploads for that reason.
