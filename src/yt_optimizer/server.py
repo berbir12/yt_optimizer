@@ -2,21 +2,24 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import changes, videos
+from . import changes, playbook, upload_experiments, videos
 from . import diagnose_video as diagnosing
+from . import measure_change as measuring
 from . import suggest_fixes as suggesting
+from .config import MEASUREMENT_WINDOW_DAYS
 from .errors import YtOptimizerError
 from .services import Services, open_local_services
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
+RECORDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)  # local notes only
 
 
 @contextmanager
@@ -85,6 +88,7 @@ def create_server(open_services: Callable[[], Services] = open_local_services) -
         change_type: changes.ChangeType,
         new_value: str,
         hypothesis: str,
+        pattern: str | None = None,
         dry_run: bool = True,
     ) -> dict:
         """Preview or make one change to a live video, recorded as an experiment that can be undone.
@@ -93,10 +97,13 @@ def create_server(open_services: Callable[[], Services] = open_local_services) -
         use dry_run=false only after they approve that exact change. new_value is the complete new
         title or description, comma-separated tags (replacing all tags), the full path of a JPEG or
         PNG, or chapter lines such as "0:00 Intro" (replacing the description's chapter list).
-        hypothesis is one sentence on why this should help.
+        hypothesis is one sentence on why this should help. pattern is a short reusable name for the
+        idea, such as "question title": the playbook groups by it, so reuse earlier names.
         """
         with tool_errors():
-            return changes.apply_change(open_services(), video_id, change_type, new_value, hypothesis, dry_run)
+            return changes.apply_change(
+                open_services(), video_id, change_type, new_value, hypothesis, dry_run, pattern
+            )
 
     @server.tool(annotations=WRITES)
     def rollback_change(experiment_id: int, dry_run: bool = True) -> dict:
@@ -107,5 +114,59 @@ def create_server(open_services: Callable[[], Services] = open_local_services) -
         """
         with tool_errors():
             return changes.rollback_change(open_services(), experiment_id, dry_run)
+
+    @server.tool(annotations=RECORDS)
+    def plan_next_upload(
+        idea: str, hypothesis: str, metric: upload_experiments.UploadMetric, pattern: str
+    ) -> dict:
+        """Record an idea to test on a video that is not published yet. This is how to test Shorts.
+
+        Call it when the user decides on an idea, before they publish: a video published earlier
+        cannot be linked. metric is the one number the idea should improve: stay_rate (fewer people
+        swipe away; Shorts only), early_retention (more still watching after the opening),
+        average_percentage_viewed or engaged_views. pattern is a short reusable name for the idea,
+        such as "punchline first": the playbook adds up repeated tests of it, so reuse earlier names.
+        """
+        with tool_errors():
+            return upload_experiments.plan_next_upload(open_services(), idea, hypothesis, metric, pattern)
+
+    @server.tool(annotations=RECORDS)
+    def link_upload(experiment_id: int, video_id: str) -> dict:
+        """Connect a planned upload experiment to the published video that tests it."""
+        with tool_errors():
+            return upload_experiments.link_upload(open_services(), experiment_id, video_id)
+
+    @server.tool(annotations=RECORDS)
+    def pending_measurements() -> dict:
+        """List experiments that are ready to measure, still collecting data, or not published yet.
+
+        Good for a weekly check-in.
+        """
+        with tool_errors():
+            return playbook.pending_measurements(open_services())
+
+    @server.tool(annotations=RECORDS)
+    def measure_change(
+        experiment_id: int,
+        window_days: Annotated[int, Field(ge=3, le=28)] = MEASUREMENT_WINDOW_DAYS,
+    ) -> dict:
+        """Judge whether an experiment helped: improved, worse or inconclusive. Saves the result.
+
+        Edits: compares equal windows before and after the change, corrected for how videos on this
+        channel normally fade with age. New uploads: compares with the channel's earlier videos, and
+        ignores window_days. Report the verdict and the likely range as they are, and do not present
+        an inconclusive result as a success. Takes several seconds.
+        """
+        with tool_errors():
+            return measuring.measure_change(open_services(), experiment_id, window_days)
+
+    @server.tool(annotations=RECORDS, structured_output=False)
+    def channel_playbook(format: Literal["json", "markdown"] = "json") -> dict | str:
+        """Show every experiment on this channel, its outcome, and the patterns that have emerged.
+
+        Use format="markdown" when the user wants to see it, and show that text unchanged.
+        """
+        with tool_errors():
+            return playbook.channel_playbook(open_services(), format)
 
     return server

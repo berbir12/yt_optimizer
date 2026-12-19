@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import oauth, paths
 from .connection_check import run_checks
+from .demo import run_demo
 from .errors import YtOptimizerError
 from .server import create_server
 from .services import open_local_services
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     auth = commands.add_parser("auth", help="connect your YouTube channel and start collecting impressions")
     auth.add_argument("--client-secrets", type=Path, help="OAuth client JSON downloaded from Google Cloud")
     commands.add_parser("check", help="check the saved login against each Google API")
+    demo = commands.add_parser("demo", help="try the tools on a simulated channel, without any setup")
+    demo.add_argument("--serve", action="store_true", help="serve the simulated channel over MCP, to use with Claude")
     args = parser.parse_args(argv)
 
     try:
@@ -40,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
             return _auth(args.client_secrets or paths.default_client_secrets_path())
         if args.command == "check":
             return _check()
+        if args.command == "demo":
+            return run_demo(args.serve)
     except YtOptimizerError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

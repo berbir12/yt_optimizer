@@ -28,21 +28,21 @@ def last_complete_day(now: datetime | None = None) -> date:
     return (now or datetime.now(UTC)).astimezone(PACIFIC).date() - timedelta(days=DATA_DELAY_DAYS)
 
 
-def _duration(video: dict) -> int:
+def duration_of(video: dict) -> int:
     return duration_seconds(video["contentDetails"].get("duration", "")) or 0
 
 
 def is_short(services: Services, video: dict, last_day: date) -> bool:
     """Ask Analytics, because the Data API does not label Shorts. Without views, go by length."""
-    if _duration(video) > SHORT_MAX_SECONDS:
+    if duration_of(video) > SHORT_MAX_SECONDS:
         return False
     watch = services.analytics.watch_stats(video["id"], publish_day(video), last_day)
     return watch is None or watch.content_type == "shorts"
 
 
-def _find_peers(services: Services, uploads: str, video: dict, newest_publish_day: date, count: int) -> list[dict]:
+def find_peers(services: Services, uploads: str, video: dict, newest_publish_day: date, count: int) -> list[dict]:
     """The latest public uploads of similar length that are old enough to cover the whole window."""
-    brief = _duration(video) <= SHORT_MAX_SECONDS
+    brief = duration_of(video) <= SHORT_MAX_SECONDS
     peers: list[dict] = []
     for page in islice(services.youtube.upload_pages(uploads), MAX_PAGES):
         peers += [
@@ -50,8 +50,8 @@ def _find_peers(services: Services, uploads: str, video: dict, newest_publish_da
             for candidate in page
             if candidate["id"] != video["id"]
             and candidate["status"]["privacyStatus"] == "public"
-            and _duration(candidate) > 0
-            and (_duration(candidate) <= SHORT_MAX_SECONDS) == brief
+            and duration_of(candidate) > 0
+            and (duration_of(candidate) <= SHORT_MAX_SECONDS) == brief
             and publish_day(candidate) <= newest_publish_day
         ]
         if len(peers) >= count:
@@ -59,12 +59,12 @@ def _find_peers(services: Services, uploads: str, video: dict, newest_publish_da
     return sorted(peers, key=publish_day, reverse=True)[:count]
 
 
-def _load(services: Services, video: dict, window_days: int) -> VideoData:
+def load(services: Services, video: dict, window_days: int) -> VideoData:
     start = publish_day(video)
     end = start + timedelta(days=window_days - 1)
     watch = services.analytics.watch_stats(video["id"], start, end)
     curve = services.analytics.retention(video["id"], start, end) if watch else []
-    return VideoData(_duration(video), watch, curve)
+    return VideoData(duration_of(video), watch, curve)
 
 
 def diagnose_video(services: Services, video_id: str, compare_with: int, now: datetime | None = None) -> dict:
@@ -75,7 +75,7 @@ def diagnose_video(services: Services, video_id: str, compare_with: int, now: da
     complete_days = (last_day - published).days + 1
     if complete_days < 1:
         raise YtOptimizerError("This video is too new: YouTube's analytics run about 3 days behind.")
-    if not _duration(video):
+    if not duration_of(video):
         raise YtOptimizerError("This video has no length yet, so it is probably a live or upcoming stream.")
 
     short = is_short(services, video, last_day)
@@ -92,8 +92,8 @@ def diagnose_video(services: Services, video_id: str, compare_with: int, now: da
 
     uploads = channel["contentDetails"]["relatedPlaylists"]["uploads"]
     newest_peer = last_day - timedelta(days=window_days - 1)
-    peers = _find_peers(services, uploads, video, newest_peer, compare_with)
-    loaded = [(peer, _load(services, peer, window_days)) for peer in peers]
+    peers = find_peers(services, uploads, video, newest_peer, compare_with)
+    loaded = [(peer, load(services, peer, window_days)) for peer in peers]
     loaded = [(peer, data) for peer, data in loaded if data.watch and (data.watch.content_type == "shorts") == short]
     peers = [peer for peer, _ in loaded]
     reach = ReachComparison("none", "not used for Shorts")
@@ -102,7 +102,7 @@ def diagnose_video(services: Services, video_id: str, compare_with: int, now: da
             services.storage.reach_rows(channel["id"]), set(services.storage.reach_reports(channel["id"]))
         )
         reach = history.compare((video_id, published), [(p["id"], publish_day(p)) for p in peers], window_days)
-    result = diagnose(_load(services, video, window_days), [data for _, data in loaded], reach, short)
+    result = diagnose(load(services, video, window_days), [data for _, data in loaded], reach, short)
 
     starts = [published, *(publish_day(peer) for peer in peers)]
     if breaks := crossed_discontinuities(min(starts), max(starts) + timedelta(days=window_days - 1)):
@@ -115,7 +115,7 @@ def diagnose_video(services: Services, video_id: str, compare_with: int, now: da
             "title": video["snippet"]["title"],
             "published": published.isoformat(),
             "format": "short" if short else "long",
-            "duration_seconds": _duration(video),
+            "duration_seconds": duration_of(video),
         },
         **result,
         "compared_over": f"first {window_days} days after upload, for this video and each past video",

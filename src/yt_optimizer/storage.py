@@ -70,6 +70,46 @@ MIGRATIONS = [
         written_at TEXT NOT NULL
     );
     """,
+    # Experiments may now be planned for an upload that does not exist yet, so video_id and
+    # old_snapshot_id become optional. SQLite needs a new table for that.
+    """
+    CREATE TABLE experiments_new (
+        id INTEGER PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id),
+        video_id TEXT,
+        change_type TEXT NOT NULL,
+        hypothesis TEXT NOT NULL,
+        old_snapshot_id INTEGER REFERENCES snapshots(id),
+        new_value TEXT NOT NULL,
+        applied_at TEXT,
+        baseline_metrics_json TEXT,
+        status TEXT NOT NULL CHECK (status IN ('planned', 'applied', 'measured', 'rolled_back')),
+        rolled_back_at TEXT,
+        pattern TEXT,
+        metric TEXT,
+        planned_at TEXT
+    );
+    INSERT INTO experiments_new (id, channel_id, video_id, change_type, hypothesis, old_snapshot_id, new_value,
+        applied_at, baseline_metrics_json, status, rolled_back_at)
+        SELECT id, channel_id, video_id, change_type, hypothesis, old_snapshot_id, new_value,
+        applied_at, baseline_metrics_json, status, rolled_back_at FROM experiments;
+    DROP TABLE experiments;
+    ALTER TABLE experiments_new RENAME TO experiments;
+    CREATE INDEX experiments_by_channel ON experiments (channel_id, change_type);
+    CREATE TABLE results (
+        experiment_id INTEGER PRIMARY KEY REFERENCES experiments(id),
+        measured_at TEXT NOT NULL,
+        window_hours INTEGER NOT NULL,
+        metrics_before_json TEXT NOT NULL,
+        metrics_after_json TEXT NOT NULL,
+        verdict TEXT NOT NULL CHECK (verdict IN ('improved', 'worse', 'inconclusive')),
+        explanation TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        effect_ratio REAL,
+        effect_low REAL,
+        effect_high REAL
+    );
+    """,
 ]
 
 
@@ -98,15 +138,33 @@ class Snapshot:
 @dataclass(frozen=True)
 class Experiment:
     id: int
-    video_id: str
-    change_type: str
+    video_id: str | None  # None while waiting for the planned upload
+    change_type: str  # title | description | tags | thumbnail | chapters | next_upload
     hypothesis: str
-    old_snapshot_id: int
+    old_snapshot_id: int | None
     new_value: str
     applied_at: str | None
     baseline_metrics: dict
     status: str  # planned | applied | measured | rolled_back
     rolled_back_at: str | None
+    pattern: str | None  # short reusable name of the idea, for grouping
+    metric: str | None  # what a next_upload experiment is meant to improve
+    planned_at: str | None
+
+
+@dataclass(frozen=True)
+class Result:
+    experiment_id: int
+    measured_at: str
+    window_hours: int
+    metrics_before: dict
+    metrics_after: dict
+    verdict: str  # improved | worse | inconclusive
+    explanation: str
+    metric: str
+    effect_ratio: float | None  # 1.2 = 20% more than expected. None if it could not be computed
+    effect_low: float | None
+    effect_high: float | None
 
 
 def _now() -> str:
@@ -146,12 +204,14 @@ class Storage(Protocol):
         self,
         *,
         channel_id: str,
-        video_id: str,
+        video_id: str | None,
         change_type: str,
         hypothesis: str,
-        old_snapshot_id: int,
         new_value: str,
-        baseline_metrics: dict,
+        old_snapshot_id: int | None = None,
+        baseline_metrics: dict | None = None,
+        pattern: str | None = None,
+        metric: str | None = None,
     ) -> int:
         """Record an experiment as planned."""
         ...
@@ -160,9 +220,17 @@ class Storage(Protocol):
 
     def experiments(self, channel_id: str) -> list[Experiment]: ...
 
-    def mark_applied(self, experiment_id: int) -> None: ...
+    def mark_applied(self, experiment_id: int, applied_at: datetime | None = None) -> None: ...
 
     def mark_rolled_back(self, experiment_id: int) -> None: ...
+
+    def link_upload(self, experiment_id: int, video_id: str, published_at: str, window_days: int) -> None: ...
+
+    def save_result(self, result: Result) -> None:
+        """Store the result, replacing an earlier one, and mark an applied experiment as measured."""
+        ...
+
+    def results(self, channel_id: str) -> dict[int, Result]: ...
 
     def record_thumbnail_write(self, video_id: str, local_path: str) -> None: ...
 
@@ -276,19 +344,33 @@ class SqliteStorage:
         self,
         *,
         channel_id: str,
-        video_id: str,
+        video_id: str | None,
         change_type: str,
         hypothesis: str,
-        old_snapshot_id: int,
         new_value: str,
-        baseline_metrics: dict,
+        old_snapshot_id: int | None = None,
+        baseline_metrics: dict | None = None,
+        pattern: str | None = None,
+        metric: str | None = None,
     ) -> int:
-        baseline = json.dumps(baseline_metrics)
+        baseline = json.dumps(baseline_metrics or {})
         with self._connect() as db:
             return db.execute(
                 "INSERT INTO experiments (channel_id, video_id, change_type, hypothesis, old_snapshot_id, "
-                "new_value, baseline_metrics_json, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'planned')",
-                (channel_id, video_id, change_type, hypothesis, old_snapshot_id, new_value, baseline),
+                "new_value, baseline_metrics_json, pattern, metric, planned_at, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned')",
+                (
+                    channel_id,
+                    video_id,
+                    change_type,
+                    hypothesis,
+                    old_snapshot_id,
+                    new_value,
+                    baseline,
+                    pattern,
+                    metric,
+                    _now(),
+                ),
             ).lastrowid
 
     def experiment(self, channel_id: str, experiment_id: int) -> Experiment | None:
@@ -298,14 +380,16 @@ class SqliteStorage:
         with self._connect() as db:
             rows = db.execute(
                 "SELECT id, video_id, change_type, hypothesis, old_snapshot_id, new_value, applied_at, "
-                "baseline_metrics_json, status, rolled_back_at FROM experiments WHERE channel_id = ? ORDER BY id",
+                "baseline_metrics_json, status, rolled_back_at, pattern, metric, planned_at FROM experiments "
+                "WHERE channel_id = ? ORDER BY id",
                 (channel_id,),
             ).fetchall()
         return [Experiment(*row[:7], json.loads(row[7] or "{}"), *row[8:]) for row in rows]
 
-    def mark_applied(self, experiment_id: int) -> None:
+    def mark_applied(self, experiment_id: int, applied_at: datetime | None = None) -> None:
+        moment = applied_at.isoformat() if applied_at else _now()
         with self._connect() as db:
-            db.execute("UPDATE experiments SET status = 'applied', applied_at = ? WHERE id = ?", (_now(), experiment_id))
+            db.execute("UPDATE experiments SET status = 'applied', applied_at = ? WHERE id = ?", (moment, experiment_id))
 
     def mark_rolled_back(self, experiment_id: int) -> None:
         with self._connect() as db:
@@ -324,3 +408,43 @@ class SqliteStorage:
                 "SELECT local_path, written_at FROM thumbnail_writes WHERE video_id = ?", (video_id,)
             ).fetchone()
         return (row[0], datetime.fromisoformat(row[1])) if row else None
+
+    def link_upload(self, experiment_id: int, video_id: str, published_at: str, window_days: int) -> None:
+        with self._connect() as db:
+            db.execute(
+                "UPDATE experiments SET status = 'applied', video_id = ?, applied_at = ?, baseline_metrics_json = ? "
+                "WHERE id = ?",
+                (video_id, published_at, json.dumps({"window_days": window_days}), experiment_id),
+            )
+
+    def save_result(self, result: Result) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    result.experiment_id,
+                    result.measured_at,
+                    result.window_hours,
+                    json.dumps(result.metrics_before),
+                    json.dumps(result.metrics_after),
+                    result.verdict,
+                    result.explanation,
+                    result.metric,
+                    result.effect_ratio,
+                    result.effect_low,
+                    result.effect_high,
+                ),
+            )
+            db.execute(
+                "UPDATE experiments SET status = 'measured' WHERE id = ? AND status = 'applied'",
+                (result.experiment_id,),
+            )
+
+    def results(self, channel_id: str) -> dict[int, Result]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT results.* FROM results JOIN experiments ON experiments.id = results.experiment_id "
+                "WHERE experiments.channel_id = ?",
+                (channel_id,),
+            ).fetchall()
+        return {row[0]: Result(*row[:3], json.loads(row[3]), json.loads(row[4]), *row[5:]) for row in rows}

@@ -49,6 +49,11 @@ class Edit:
     recorded_value: str = ""  # what the experiment stores as its new value
 
 
+def clean_pattern(pattern: str | None) -> str | None:
+    """One spelling per idea, so that its experiments are grouped together."""
+    return " ".join((pattern or "").lower().split()) or None
+
+
 def _field(change_type: str) -> str:
     return "description" if change_type == "chapters" else change_type
 
@@ -159,7 +164,13 @@ def _measurability_warnings(services: Services, channel_id: str, video: dict) ->
 
 
 def apply_change(
-    services: Services, video_id: str, change_type: ChangeType, new_value: str, hypothesis: str, dry_run: bool
+    services: Services,
+    video_id: str,
+    change_type: ChangeType,
+    new_value: str,
+    hypothesis: str,
+    dry_run: bool,
+    pattern: str | None = None,
 ) -> dict:
     hypothesis = hypothesis.strip()
     if not hypothesis:
@@ -206,6 +217,7 @@ def apply_change(
         old_snapshot_id=snapshot_id,
         new_value=edit.recorded_value,
         baseline_metrics=baseline,
+        pattern=clean_pattern(pattern),
     )
     try:
         mismatch = _write(services, video, edit)
@@ -239,6 +251,8 @@ def rollback_change(services: Services, experiment_id: int, dry_run: bool) -> di
     experiment = services.storage.experiment(channel_id, experiment_id)
     if not experiment:
         raise YtOptimizerError(f"There is no experiment {experiment_id} on this channel.")
+    if experiment.change_type == "next_upload":
+        raise YtOptimizerError("This experiment is a new upload, not an edit, so there is nothing to roll back.")
     old = services.storage.snapshot(experiment.old_snapshot_id)
     video = services.youtube.video(experiment.video_id, channel_id)
     # Only the changed field is restored, so later edits to other fields survive.

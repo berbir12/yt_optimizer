@@ -46,6 +46,10 @@ class ReachHistory:
         for row in rows:
             self._by_video[row.video_id][row.day] = row
 
+    def day(self, video_id: str, day: date) -> Reach | None:
+        """None if YouTube's report for that day is missing. No impressions is a real zero."""
+        return self.total(video_id, [day]) if day in self._covered else None
+
     def total(self, video_id: str, days: list[date]) -> Reach:
         rows = [self._by_video[video_id][day] for day in days if day in self._by_video[video_id]]
         impressions = sum(row.impressions for row in rows)

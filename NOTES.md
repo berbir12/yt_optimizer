@@ -29,8 +29,8 @@ days. The default window is 7 days, so a verdict is possible about 10 days after
 
 Co-views now count in `views` and `estimatedMinutesWatched`, but not in `engagedViews`.
 Comparisons that cross that date are skewed, so diagnosis compares `engagedViews`. Known breaks are
-listed in `config.py`. `measure_change` (phase 4) must return `inconclusive` if one falls inside
-either window, or between the two.
+listed in `config.py`. `measure_change` returns `inconclusive` if one falls inside either window or
+between the two.
 
 ## videos.update clears what you leave out
 
@@ -78,3 +78,13 @@ There is no API for going back to an automatic thumbnail, or for downloading the
 Rollback uploads the largest copy YouTube serves, as a custom thumbnail. `shortsAspectRatio` (the
 vertical image) exists only for Shorts with a custom thumbnail. Image servers cache for 2 hours, so
 right after a change the old picture may still be served. We remember our own uploads for that reason.
+
+## A plain before/after comparison is badly wrong
+
+One Short went from 1,461 views a day to 5 in four days without any edit. Any change made in between
+would look like a disaster. The expected fall comes from other videos at the same age or, if fewer
+than 3 have data, from the video's own trend. How much those videos disagree widens the result's range.
+Impressions older than 30 days do not exist for a new user, so the own-trend fallback is common at first.
+
+In simulations with no real effect, under 8% of measurements got a verdict. Uncertainty comes from
+day-to-day variation, not only from the number of clicks, because days differ more than chance allows.

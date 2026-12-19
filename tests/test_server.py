@@ -41,7 +41,9 @@ def test_writes_are_previews_unless_told_otherwise(services):
             return {tool.name: tool for tool in (await session.list_tools()).tools}
 
     tools = asyncio.run(schemas())
-    assert set(tools) == {"list_videos", "diagnose_video", "suggest_fixes", "apply_change", "rollback_change"}
+    assert set(tools) == {"list_videos", "diagnose_video", "suggest_fixes", "apply_change", "rollback_change"} | {
+        "plan_next_upload", "link_upload", "pending_measurements", "measure_change", "channel_playbook",
+    }  # fmt: skip
     for name in ("apply_change", "rollback_change"):
         assert tools[name].input_schema["properties"]["dry_run"]["default"] is True
         assert tools[name].annotations.read_only_hint is False

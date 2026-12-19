@@ -26,6 +26,12 @@ class WatchStats:
         return self.engaged_views / self.views
 
 
+@dataclass(frozen=True)
+class DayStats:
+    engaged_views: int
+    average_view_percentage: float
+
+
 # (position in the video from 0 to 1, share of viewers watching). Rewatching can exceed 1.
 RetentionCurve = list[tuple[float, float]]
 
@@ -57,6 +63,17 @@ class AnalyticsClient:
         if not views:
             return None
         return WatchStats(int(views), int(engaged or 0), float(seconds), float(percentage), content_type)
+
+    def daily_stats(self, video_id: str, start: date, end: date) -> dict[date, DayStats]:
+        rows = self._query(
+            start,
+            end,
+            metrics="engagedViews,averageViewPercentage",
+            dimensions="day",
+            filters=f"video=={video_id}",
+            sort="day",
+        )
+        return {date.fromisoformat(day): DayStats(int(views or 0), float(share or 0)) for day, views, share in rows}
 
     def retention(self, video_id: str, start: date, end: date) -> RetentionCurve:
         rows = self._query(
