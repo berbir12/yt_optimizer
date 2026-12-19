@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What went wrong with each Short?</title>
+<style>
+  :root { color-scheme: light dark; --page:#f6f6f6; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --line:#257de0; --typical:#8a8a8a; }
+  @media (prefers-color-scheme: dark) { :root { --page:#101010; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --line:#338ced; --typical:#8a8a8a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 96px; }
+  h1 { font-size:26px; line-height:1.25; margin:0 0 12px; } h2 { font-size:19px; line-height:1.35; margin:0; overflow-wrap:anywhere; }
+  a { color:var(--line); } p { margin:8px 0; } .quiet { color:var(--ink2); font-size:14px; }
+  article { background:var(--surface); border:1px solid var(--grid); border-radius:12px; padding:20px; margin:20px 0; }
+  table { border-collapse:collapse; width:100%; font-size:15px; margin:12px 0; font-variant-numeric:tabular-nums; }
+  th,td { text-align:right; padding:5px 8px; border-bottom:1px solid var(--grid); } th:first-child,td:first-child { text-align:left; padding-left:0; } thead th { color:var(--ink2); font-weight:500; font-size:14px; }
+  svg { display:block; width:100%; height:auto; touch-action:pan-y; } svg text { fill:var(--ink2); font-size:12px; }
+  .legend { display:flex; gap:18px; font-size:14px; color:var(--ink2); } .key { display:inline-block; width:18px; height:0; border-top:2px solid var(--line); vertical-align:middle; margin-right:6px; } .key.t { border-color:var(--typical); }
+  .readout { font-size:14px; color:var(--ink2); min-height:21px; }
+  label { display:block; margin-top:12px; font-weight:600; font-size:15px; } select,input { font:inherit; color:inherit; background:var(--surface); width:100%; min-height:44px; padding:8px; margin-top:4px; border:1px solid var(--ink2); border-radius:8px; }
+  summary { cursor:pointer; font-size:14px; color:var(--ink2); }
+  footer { position:fixed; inset:auto 0 0; background:var(--surface); border-top:1px solid var(--grid); } footer div { max-width:760px; margin:auto; padding:10px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  button { font:inherit; font-weight:600; min-height:44px; padding:8px 18px; border:0; border-radius:8px; background:var(--ink); color:var(--surface); cursor:pointer; }
+  :focus-visible { outline:2px solid var(--line); outline-offset:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>What went wrong with each Short?</h1>
+  <p>Watch the Short, look at its numbers, then choose the main problem. If there are several, choose the one that comes first for a viewer. "Healthy" and "can't tell" are good answers too.</p>
+  <p class="quiet">"Typical" is the median of 10 other Shorts of yours. All numbers cover the first 5 days. The curve can go above 100% because replays count again. Your answers are saved in this browser as you go.</p>
+  <div id="cards"></div>
+</main>
+<footer><div><span id="progress" role="status"></span><button id="save">Save labels</button></div></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const CHOICES = [["", "Choose…"], ["low_stay_rate", "Too many people swipe away at once"], ["early_dropoff", "Viewers stay at first, but leave during the opening"], ["mid_dropoff", "An unusual drop at one moment later on"], ["low_retention", "Viewers leave steadily, with no single moment to blame"], ["low_views", "The video holds up, but reached few people"], ["healthy", "Healthy: nothing to fix"], ["insufficient_data", "Can't tell from this"]];
+const cards = JSON.parse(document.getElementById("data").textContent);
+const KEY = "yt-optimizer-labels";
+let labels = {};
+try { labels = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; };
+const pct = v => v.toFixed(0) + "%", num = v => Math.round(v).toLocaleString("en");
+const top_ = Math.ceil(Math.max(1, ...cards.flatMap(c => [...c.curve, ...c.typical_curve])) * 2) / 2;
+
+function chart(card) {
+  const W = 700, H = 230, L = 46, R = 12, T = 10, B = 40;
+  const x = i => L + (i + 1) / card.curve.length * (W - L - R), y = v => T + (1 - v / top_) * (H - T - B);
+  const at = i => ((i + 1) / card.curve.length * card.duration).toFixed(0) + " s";
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: 0, "aria-label": "Viewers still watching over the length of the video. Use the arrow keys to read values." });
+  for (let v = 0; v <= top_; v += 0.5) { s.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)" }), svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, pct(v * 100))); }
+  for (const f of [0, .25, .5, .75, 1]) s.append(svg("text", { x: L + f * (W - L - R), y: H - 20, "text-anchor": f === 1 ? "end" : "middle" }, (f * card.duration).toFixed(0) + " s"));
+  s.append(svg("text", { x: L, y: H - 3 }, "Moment in this Short"));
+  const path = (points, color) => svg("path", { d: points.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(""), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" });
+  s.append(path(card.typical_curve, "var(--typical)"), path(card.curve, "var(--line)"));
+  const hair = svg("line", { y1: T, y2: H - B, stroke: "var(--ink2)", visibility: "hidden" }); s.append(hair);
+  const hint = "Move over the chart to read exact values.";
+  const readout = el("div", { className: "readout", textContent: hint });
+  let here = 0;
+  const show = i => { here = Math.max(0, Math.min(card.curve.length - 1, i)); hair.setAttribute("x1", x(here)); hair.setAttribute("x2", x(here)); hair.setAttribute("visibility", "visible"); readout.textContent = `At ${at(here)}: this Short ${pct(card.curve[here] * 100)}, typical ${pct((card.typical_curve[here] ?? 0) * 100)}`; };
+  const hide = () => { hair.setAttribute("visibility", "hidden"); readout.textContent = hint; };
+  s.addEventListener("pointermove", e => { const b = s.getBoundingClientRect(); show(Math.round(((e.clientX - b.left) / b.width * W - L) / (W - L - R) * card.curve.length) - 1); });
+  s.addEventListener("pointerleave", hide); s.addEventListener("focus", () => show(here)); s.addEventListener("blur", hide);
+  s.addEventListener("keydown", e => { const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (step) { e.preventDefault(); show(here + step); } });
+  const legend = el("div", { className: "legend" }, el("span", {}, el("span", { className: "key" }), "This Short"), el("span", {}, el("span", { className: "key t" }), "Typical (same share of the length)"));
+  const rows = []; for (let i = 9; i < card.curve.length; i += 10) rows.push([at(i), pct(card.curve[i] * 100), pct((card.typical_curve[i] ?? 0) * 100)]);
+  return [el("p", { className: "quiet", textContent: "Viewers still watching" }), legend, s, readout, el("details", {}, el("summary", { textContent: "Show as table" }), table(["Moment", "This Short", "Typical"], rows))];
+}
+function table(head, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, ...head.map(h => el("th", { textContent: h, scope: "col" })))), el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", { textContent: c }))))));
+}
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(labels)); } catch {}
+  document.getElementById("progress").textContent = `${cards.filter(c => labels[c.id]?.label).length} of ${cards.length} labelled`;
+}
+function field(card, key, text, control) {
+  control.value = labels[card.id]?.[key] ?? "";
+  control.addEventListener("input", () => { labels[card.id] = { label: "", also: "", note: "", ...labels[card.id], [key]: control.value }; store(); });
+  return el("label", {}, text, control);
+}
+const options = (list, first) => el("select", {}, ...list.map(([value, text], i) => el("option", { value, textContent: i ? text : first })));
+cards.forEach((card, i) => {
+  const n = card.numbers, t = card.typical;
+  document.getElementById("cards").append(el("article", {},
+    el("p", { className: "quiet", textContent: `${i + 1} of ${cards.length} · ${card.published} · ${card.duration} seconds` }),
+    el("h2", { textContent: card.title }),
+    el("p", {}, el("a", { href: "https://www.youtube.com/shorts/" + encodeURIComponent(card.id), target: "_blank", rel: "noopener", textContent: "Watch on YouTube" })),
+    table(["", "This Short", "Typical"], [["Stayed instead of swiping away", pct(n.stay_rate), pct(t.stay_rate)], ["Average share watched", pct(n.watched), pct(t.watched)], ["Views by people who stayed", num(n.engaged_views), num(t.engaged_views)], ["All views", num(n.views), num(t.views)]]),
+    ...(card.curve.length ? chart(card) : [el("p", { className: "quiet", textContent: "No retention curve available." })]),
+    field(card, "label", "Main problem", options(CHOICES, "Choose…")),
+    field(card, "also", "Second problem (optional)", options(CHOICES.slice(0, 6), "None")),
+    field(card, "note", "Why? (optional)", el("input", { type: "text" }))));
+});
+document.getElementById("save").addEventListener("click", () => {
+  const link = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(labels, null, 2)], { type: "application/json" })), download: "labels.json" });
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+store();
+</script>
+</body>
+</html>

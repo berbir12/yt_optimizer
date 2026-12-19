@@ -230,4 +230,14 @@ uv run ruff check
 ```
 
 Tests use a simulated YouTube and never touch the network. GitHub runs both commands and the demo on every
-push, on Linux and Windows. MIT licensed.
+push, on Linux and Windows.
+
+To check `diagnose_video` against your own judgement, `evals/` has a labelling sheet for your Shorts. The sheet
+leaves out the tool's answers, and keeps your numbers in a folder outside the repository:
+
+```
+uv run python evals/make_sheet.py ../my-labels
+uv run python evals/score.py ../my-labels path/to/labels.json
+```
+
+MIT licensed.
