@@ -29,13 +29,14 @@
 <main>
   <h1>What went wrong with each Short?</h1>
   <p>Watch the Short, look at its numbers, then choose the main problem. If there are several, choose the one that comes first for a viewer. "Healthy" and "can't tell" are good answers too.</p>
+  <p><strong>Every Short loses viewers along the way, so a falling line is not a problem in itself.</strong> Compare the blue line with the grey one: it is a problem only if blue is clearly lower or drops much faster. If the two run close together, retention is fine.</p>
   <p class="quiet">"Typical" is the median of 10 other Shorts of yours. All numbers cover the first 5 days. The curve can go above 100% because replays count again. Your answers are saved in this browser as you go.</p>
   <div id="cards"></div>
 </main>
 <footer><div><span id="progress" role="status"></span><button id="save">Save labels</button></div></footer>
 <script type="application/json" id="data">__DATA__</script>
 <script>
-const CHOICES = [["", "Choose…"], ["low_stay_rate", "Too many people swipe away at once"], ["early_dropoff", "Viewers stay at first, but leave during the opening"], ["mid_dropoff", "An unusual drop at one moment later on"], ["low_retention", "Viewers leave steadily, with no single moment to blame"], ["low_views", "The video holds up, but reached few people"], ["healthy", "Healthy: nothing to fix"], ["insufficient_data", "Can't tell from this"]];
+const CHOICES = [["", "Choose…"], ["low_stay_rate", "Too many people swipe away at once"], ["early_dropoff", "Viewers stay at first, but leave during the opening"], ["mid_dropoff", "An unusual drop at one moment later on"], ["low_retention", "Viewers leave clearly faster than typical, with no single moment to blame"], ["low_views", "The video holds up, but reached few people"], ["healthy", "Healthy: nothing to fix"], ["insufficient_data", "Can't tell from this"]];
 const cards = JSON.parse(document.getElementById("data").textContent);
 const KEY = "yt-optimizer-labels";
 let labels = {};
