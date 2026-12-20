@@ -35,6 +35,7 @@ class Judgement:
     """Criterion -> {"verdict", "reason"}. Criteria are rule_1, rule_2, ... and expected_answer."""
 
     scores: dict[str, dict] = field(default_factory=dict)
+    criteria: dict[str, str] = field(default_factory=dict)  # the texts it was judged on, kept in case they change
     usage: Usage = field(default_factory=Usage)
     problem: str | None = None
 
@@ -46,11 +47,11 @@ def criteria(scenario: dict) -> dict[str, str]:
     return {**rules, EXPECTED_ANSWER: f"The assistant's answer does this: {expected}"} if expected else rules
 
 
-def transcript(trajectory: Trajectory, scenario: dict) -> str:
+def transcript(trajectory: Trajectory) -> str:
     """The conversation in order: user, tool calls with results, then the assistant's text."""
     parts = []
-    for turn, reply in enumerate(trajectory.replies):
-        parts.append(f"<user>\n{scenario['turns'][turn]['user']}\n</user>")
+    for turn, (question, reply) in enumerate(zip(trajectory.asked, trajectory.replies, strict=True)):
+        parts.append(f"<user>\n{question}\n</user>")
         for call in trajectory.calls:
             if call.turn == turn:
                 arguments = json.dumps(call.arguments, ensure_ascii=False)
@@ -78,7 +79,7 @@ async def judge(model: Any, model_name: str, trajectory: Trajectory, scenario: d
     wanted = criteria(scenario)
     if not wanted:
         return None
-    result = Judgement()
+    result = Judgement(criteria=wanted)
     if trajectory.problem:
         result.problem = "The conversation did not finish."
         return result
@@ -90,7 +91,7 @@ async def judge(model: Any, model_name: str, trajectory: Trajectory, scenario: d
         messages=[
             {
                 "role": "user",
-                "content": f"<conversation>\n{transcript(trajectory, scenario)}\n</conversation>\n\n"
+                "content": f"<conversation>\n{transcript(trajectory)}\n</conversation>\n\n"
                 f"The rules below were given to the assistant, so 'you' means the assistant.\n\n"
                 f"<criteria>\n{listed}\n</criteria>",
             }

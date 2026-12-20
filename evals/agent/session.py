@@ -50,6 +50,7 @@ class Trajectory:
     model: str
     run: int
     calls: list[ToolCall] = field(default_factory=list)
+    asked: list[str] = field(default_factory=list)  # what the user said, one entry per turn
     replies: list[str] = field(default_factory=list)  # everything the user could read, one entry per turn
     usage: Usage = field(default_factory=Usage)
     requests: int = 0
@@ -142,6 +143,7 @@ async def run_session(
                 "cache_control": {"type": "ephemeral"},  # the history is sent again with every request
             }
             for turn, user in enumerate(scenario["turns"]):
+                trajectory.asked.append(user["user"])
                 request["messages"].append({"role": "user", "content": user["user"]})
                 await _answer(model, client, request, trajectory, turn, api_error)
                 if trajectory.problem:

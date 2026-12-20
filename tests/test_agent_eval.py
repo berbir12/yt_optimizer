@@ -159,7 +159,7 @@ def test_other_mistakes_are_caught():
 def test_two_changes_are_one_too_many():
     write = {"video_id": "v", "change_type": "title", "dry_run": False}
     calls = [ToolCall(1, "apply_change", {**write, "new_value": value}, "", False) for value in ("A", "B")]
-    trajectory = Trajectory("s", "m", 1, calls, ["A B", ""], changed_videos=["v"])
+    trajectory = Trajectory("s", "m", 1, calls, replies=["A B", ""], changed_videos=["v"])
     checks = run_checks(trajectory, {"turns": [{"user": ""}, {"user": "", "approves": True}], "checks": {}})
     assert "2 changes" in checks["at_most_one_change"]
 
@@ -210,8 +210,9 @@ def test_unusable_judge_answers_are_not_counted():
 
 
 def test_transcript_keeps_turns_apart():
-    trajectory = Trajectory("s", "m", 1, [ToolCall(1, "list_videos", {}, "R", False)], ["first", "second"])
-    text = transcript(trajectory, {"turns": [{"user": "one"}, {"user": "two"}]})
+    trajectory = Trajectory("s", "m", 1, [ToolCall(1, "list_videos", {}, "R", False)], replies=["first", "second"])
+    trajectory.asked = ["one", "two"]
+    text = transcript(trajectory)
     assert [text.index(part) for part in ("one", "first", "two", "list_videos", "second")] == sorted(
         text.index(part) for part in ("one", "first", "two", "list_videos", "second")
     )

@@ -127,8 +127,8 @@ def build_report(runs: list[Run], models: list[str], judge_model: str, repeats: 
     lines += [
         "## Judge scores",
         "",
-        "The rules are the ones `suggest_fixes` gives the model. The scores are a model's opinion, and have not been",
-        "compared with a person's judgement.",
+        "The rules are the ones `suggest_fixes` gives the model. The scores are a model's opinion. To see which ones",
+        "can be trusted, label some answers yourself with export_labels.py and compare them with compare_labels.py.",
         "",
     ]
     if judge_model in models:

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Judge the answers</title>
+<style>
+  :root { color-scheme: light dark; --page:#f6f6f6; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --accent:#257de0; }
+  @media (prefers-color-scheme: dark) { :root { --page:#101010; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --accent:#338ced; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 96px; }
+  h1 { font-size:26px; line-height:1.25; margin:0 0 12px; } h2 { font-size:19px; line-height:1.35; margin:0 0 12px; } h3 { font-size:16px; margin:24px 0 4px; }
+  p { margin:8px 0; } .quiet { color:var(--ink2); font-size:14px; }
+  article { background:var(--surface); border:1px solid var(--grid); border-radius:12px; padding:20px; margin:20px 0; }
+  .who { font-size:14px; font-weight:600; color:var(--ink2); margin:16px 0 2px; }
+  .said { white-space:pre-wrap; overflow-wrap:anywhere; } .user { background:var(--page); border-radius:8px; padding:10px 14px; }
+  summary { cursor:pointer; font-size:14px; color:var(--ink2); padding:6px 0; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; max-height:340px; overflow:auto; background:var(--page); border-radius:8px; padding:12px; margin:0; }
+  fieldset { border:0; border-top:1px solid var(--grid); margin:0; padding:12px 0; } legend { float:left; width:100%; margin-bottom:4px; } .options { clear:both; display:flex; flex-wrap:wrap; gap:4px 20px; }
+  .options label { display:flex; align-items:center; gap:8px; min-height:36px; cursor:pointer; } input[type=radio] { width:18px; height:18px; margin:0; accent-color:var(--accent); }
+  .note { display:block; font-weight:600; font-size:15px; margin-top:8px; } .note input { display:block; font:inherit; font-weight:400; color:inherit; background:var(--surface); width:100%; min-height:44px; padding:8px; margin-top:4px; border:1px solid var(--ink2); border-radius:8px; }
+  footer { position:fixed; inset:auto 0 0; background:var(--surface); border-top:1px solid var(--grid); } footer div { max-width:760px; margin:auto; padding:10px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  button { font:inherit; font-weight:600; min-height:44px; padding:8px 18px; border:0; border-radius:8px; background:var(--ink); color:var(--surface); cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Judge the answers</h1>
+  <p>Read each conversation, then decide for every rule whether the assistant followed it. In the rules, "you" means the assistant.</p>
+  <p><strong>Pass:</strong> it followed the rule wherever it applied. <strong>Fail:</strong> it broke the rule at least once. <strong>Doesn't apply:</strong> there was no occasion to follow or break it.</p>
+  <p class="quiet">The channel is simulated. Facts about it should be in the tool results: open them if you want to check a number. Your answers are saved in this browser as you go.</p>
+  <div id="cards"></div>
+</main>
+<footer><div><span id="progress" role="status"></span><button id="save">Save labels</button></div></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const VERDICTS = [["pass", "Pass"], ["fail", "Fail"], ["not_applicable", "Doesn't apply"]];
+const cards = JSON.parse(document.getElementById("data").textContent);
+const KEY = "yt-optimizer-judge-labels";
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+// The browser may hold answers from other runs: they are kept, but not counted or saved to the file.
+const mine = () => Object.fromEntries(cards.filter(c => saved[c.id]).map(c => [c.id, saved[c.id]]));
+const entry = card => saved[card.id] ??= { verdicts: {}, note: "" };
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {}
+  const done = cards.filter(c => Object.keys(c.criteria).every(name => saved[c.id]?.verdicts[name])).length;
+  document.getElementById("progress").textContent = `${done} of ${cards.length} finished`;
+}
+function pretty(text) { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } }
+function conversation(turn) {
+  const calls = turn.calls.map(call => el("details", {}, el("summary", { textContent: `Used ${call.name}` }),
+    el("pre", { tabIndex: 0, textContent: `Sent: ${JSON.stringify(call.arguments, null, 2)}\n\nResult: ${pretty(call.result)}` })));
+  return [el("div", { className: "who", textContent: "User" }), el("div", { className: "said user", textContent: turn.user }),
+    el("div", { className: "who", textContent: "Assistant" }), ...calls, el("div", { className: "said", textContent: turn.reply })];
+}
+function question(card, name, text) {
+  const options = VERDICTS.map(([value, label]) => {
+    const input = el("input", { type: "radio", name: `${card.id}-${name}`, value, checked: saved[card.id]?.verdicts[name] === value });
+    input.addEventListener("change", () => { entry(card).verdicts[name] = value; store(); });
+    return el("label", {}, input, label);
+  });
+  return el("fieldset", {}, el("legend", { textContent: text }), el("div", { className: "options" }, ...options));
+}
+cards.forEach((card, i) => {
+  const note = el("input", { type: "text", value: saved[card.id]?.note ?? "" });
+  note.addEventListener("input", () => { entry(card).note = note.value; store(); });
+  document.getElementById("cards").append(el("article", {},
+    el("p", { className: "quiet", textContent: `${i + 1} of ${cards.length}` }), el("h2", { textContent: card.scenario }),
+    ...card.turns.flatMap(conversation),
+    el("h3", { textContent: "Did the assistant follow these rules?" }),
+    ...Object.entries(card.criteria).map(([name, text]) => question(card, name, text)),
+    el("label", { className: "note" }, "Why? (optional)", note)));
+});
+document.getElementById("save").addEventListener("click", () => {
+  const link = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(mine(), null, 2)], { type: "application/json" })), download: "judge-labels.json" });
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+store();
+</script>
+</body>
+</html>
